@@ -47,6 +47,15 @@ export function shiftFor(drag: Drag, i: number): number {
   return 0;
 }
 
+/** Where item `i` ends up once the dragged item is dropped at its current target. */
+export function landingIndex(drag: Pick<Drag, "from" | "to">, i: number): number {
+  const { from, to } = drag;
+  if (i === from) return to;
+  if (from < to && i > from && i <= to) return i - 1;
+  if (to < from && i >= to && i < from) return i + 1;
+  return i;
+}
+
 /**
  * Pointer-driven reordering (works with touch, unlike HTML drag and drop): grab an item's handle,
  * drag it, and the others slide aside. The list keeps the new order until the server's next state.

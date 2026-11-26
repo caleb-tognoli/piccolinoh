@@ -64,11 +64,14 @@ export function AddToPlaylist({
   videoIds,
   label = "Save to playlist",
   size = "xs",
+  look = "ghost",
   class: className,
 }: {
   videoIds: string[];
   label?: string;
   size?: "xs" | "sm";
+  /** "secondary" matches a Queue button beside it (bordered, same corners). */
+  look?: "ghost" | "secondary";
   class?: string;
 }) {
   const [open, setOpen] = useState(false);
@@ -78,9 +81,10 @@ export function AddToPlaylist({
     <>
       <Button
         ref={button}
-        variant="ghost"
+        variant={look}
         size={size}
         icon
+        rounded={look === "secondary" ? "lg" : "full"}
         aria-label={label}
         title={label}
         aria-haspopup="menu"
@@ -88,7 +92,7 @@ export function AddToPlaylist({
         class={className}
         onClick={() => setOpen(!open)}
       >
-        <ListPlus class="size-4" />
+        <ListPlus class={look === "secondary" && size === "xs" ? "size-3.5" : "size-4"} />
       </Button>
       {open && button.current && (
         <Picker anchor={button.current} videoIds={videoIds} onClose={() => setOpen(false)} />

@@ -30,11 +30,13 @@ type Props = Omit<JSX.ButtonHTMLAttributes<HTMLButtonElement>, "size"> & {
   size?: Size;
   /** Square button holding only an icon; pass `aria-label`. */
   icon?: boolean;
+  /** Icon buttons are round; "lg" gives them the corners of a text button, to sit beside one. */
+  rounded?: "full" | "lg";
   children?: ComponentChildren;
 };
 
 export const Button = forwardRef<HTMLButtonElement, Props>(function Button(
-  { variant = "secondary", size = "md", icon, class: className, children, ...rest },
+  { variant = "secondary", size = "md", icon, rounded = "full", class: className, children, ...rest },
   ref,
 ) {
   return (
@@ -46,7 +48,7 @@ export const Button = forwardRef<HTMLButtonElement, Props>(function Button(
         "inline-flex shrink-0 cursor-pointer items-center justify-center font-medium transition-colors select-none",
         "disabled:cursor-not-allowed disabled:opacity-50",
         variants[variant],
-        icon ? cn(iconSizes[size], "rounded-full") : cn(sizes[size], "rounded-lg"),
+        icon ? cn(iconSizes[size], rounded === "lg" ? "rounded-lg" : "rounded-full") : cn(sizes[size], "rounded-lg"),
         className as string,
       )}
     >

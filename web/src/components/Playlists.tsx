@@ -2,7 +2,7 @@ import { ArrowLeft, GripVertical, ListMusic, Plus, Trash, X } from "lucide-preac
 import type { ComponentChildren, RefObject } from "preact";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { formatSec } from "../lib/format";
-import { shiftFor, useListDrag } from "../lib/listDrag";
+import { landingIndex, shiftFor, useListDrag } from "../lib/listDrag";
 import { act, canEdit, open, openId, openPlaylist, playlists } from "../playlists";
 import type { PlaylistDetail, PlaylistSummary } from "../protocol";
 import { connected, hideToast, showToast } from "../store";
@@ -399,6 +399,8 @@ function Tracks({ playlist, editable }: { playlist: PlaylistDetail; editable: bo
         {visible.map((track, index) => {
           const dragging = drag?.from === index;
           const offset = drag ? (dragging ? drag.offsetY : shiftFor(drag, index)) : 0;
+          // While dragging, the other rows show the number they'll have after the drop.
+          const number = (drag ? landingIndex(drag, index) : index) + 1;
           return (
             <li
               key={track.videoId}
@@ -430,7 +432,7 @@ function Tracks({ playlist, editable }: { playlist: PlaylistDetail; editable: bo
                       dragging && "invisible",
                     )}
                   >
-                    {index + 1}
+                    {number}
                   </span>
                   {canReorder && (
                     <GripVertical
@@ -442,7 +444,7 @@ function Tracks({ playlist, editable }: { playlist: PlaylistDetail; editable: bo
                   )}
                 </button>
               ) : (
-                <span class="flex w-7 shrink-0 justify-center text-xs text-muted tabular-nums">{index + 1}</span>
+                <span class="flex w-7 shrink-0 justify-center text-xs text-muted tabular-nums">{number}</span>
               )}
               <Thumbnail videoId={track.videoId} class="pointer-events-none ml-1.5 w-20" />
               <div class="ml-2 min-w-0 flex-1">

@@ -14,7 +14,19 @@ import { Thumbnail } from "./Thumbnail";
 const DEBOUNCE_MS = 600;
 const MIN_CHARS = 3;
 
-const isLink = (text: string) => /^(https?:\/\/|spotify:)/i.test(text.trim());
+/**
+ * A result's buttons float over the right end of its row, on a fading backdrop, while the row is
+ * hovered or focused (or one of their menus is open), so titles get the full width at rest.
+ * `invisible` rather than transparent, so hidden buttons can't be clicked; touch screens, with no
+ * hover, keep them in the row.
+ */
+const RESULT_ACTIONS = cn(
+  "pointer-events-none absolute inset-y-0 right-0 flex items-center gap-1 rounded-r-md bg-linear-to-l from-surface from-75% to-transparent pr-1 pl-6 *:pointer-events-auto",
+  "invisible group-hover:visible group-focus-within:visible has-[[aria-expanded=true]]:visible",
+  "pointer-coarse:visible pointer-coarse:static pointer-coarse:bg-none pointer-coarse:p-0",
+);
+
+const isLink =(text: string) => /^(https?:\/\/|spotify:)/i.test(text.trim());
 
 type Results =
   | { kind: "videos"; tracks: Track[] }
@@ -230,7 +242,10 @@ export function AddBox({ target }: { target: Target }) {
                 {shown.tracks.map((track) => {
                   const done = added.has(track.videoId);
                   return (
-                    <li key={track.videoId} class="flex items-center gap-1 rounded-md pr-1 hover:bg-surface">
+                    <li
+                      key={track.videoId}
+                      class="group relative flex items-center gap-1 rounded-md pr-1 hover:bg-surface focus-within:bg-surface has-[[aria-expanded=true]]:bg-surface"
+                    >
                       <button
                         type="button"
                         class="flex min-w-0 flex-1 cursor-pointer items-center gap-2.5 rounded-md p-1 text-left"
@@ -245,14 +260,16 @@ export function AddBox({ target }: { target: Target }) {
                           </span>
                         </span>
                       </button>
-                      <QueueButton
-                        label={target.kind === "playlist" ? "Add" : "Queue"}
-                        extras={target.kind === "playlist" ? [] : ["next"]}
-                        done={done}
-                        title={`${verb}: ${track.title}`}
-                        onAdd={({ next }) => void addVideo(track, next)}
-                      />
-                      {target.kind === "queue" && <AddToPlaylist videoIds={[track.videoId]} />}
+                      <div class={RESULT_ACTIONS}>
+                        <QueueButton
+                          label={target.kind === "playlist" ? "Add" : "Queue"}
+                          extras={target.kind === "playlist" ? [] : ["next"]}
+                          done={done}
+                          title={`${verb}: ${track.title}`}
+                          onAdd={({ next }) => void addVideo(track, next)}
+                        />
+                        {target.kind === "queue" && <AddToPlaylist videoIds={[track.videoId]} look="secondary" />}
+                      </div>
                     </li>
                   );
                 })}
