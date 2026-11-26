@@ -5,8 +5,8 @@ import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
 const MIGRATIONS: string[] = [
-  // 1: rooms and their live state. A room belongs to a guild; channel_id is
-  // for rooms per channel later, so a guild's main room has none.
+  // 1: rooms and their live state. A room belongs to a guild; channel_id was
+  // for rooms per channel later (migration 4), so a guild's main room had none.
   `CREATE TABLE rooms (
      id         TEXT PRIMARY KEY,
      guild_id   TEXT NOT NULL,
@@ -74,6 +74,12 @@ const MIGRATIONS: string[] = [
    ) WITHOUT ROWID;
    CREATE INDEX playlist_tracks_order ON playlist_tracks (playlist_id, position);
    ALTER TABLE plays ADD COLUMN playlist_id INTEGER REFERENCES playlists (id) ON DELETE SET NULL;`,
+  // 4: a room per text channel. The guild's room from before (channel_id NULL)
+  // is taken over by the first channel that uses the bot. A deleted channel's
+  // room is closed (closed_at) rather than deleted, so its plays stay in stats.
+  `ALTER TABLE rooms ADD COLUMN channel_name TEXT;
+   ALTER TABLE rooms ADD COLUMN closed_at INTEGER;
+   CREATE UNIQUE INDEX rooms_channel ON rooms (channel_id) WHERE channel_id IS NOT NULL AND closed_at IS NULL;`,
 ];
 
 /** Opens (creating if needed) the database at `file`, or in memory for ":memory:", and migrates it. */

@@ -14,18 +14,31 @@ import { cn } from "./ui/cn";
 
 const APP_TITLE = "piccolinoh";
 
-/** "▶ Song — piccolinoh" in the browser tab, so the room is findable among tabs. */
+/** "▶ Song — #channel — piccolinoh" in the browser tab, so the room is findable among tabs. */
 function useNowPlayingTitle(): void {
   useSignalEffect(() => {
     const current = session.value?.current;
+    const channel = session.value?.channelName;
     const icon = current?.pausedAtPositionSec != null ? "⏸" : "▶";
-    document.title = current ? `${icon} ${current.title} — ${APP_TITLE}` : APP_TITLE;
+    const parts = [current && `${icon} ${current.title}`, channel && `#${channel}`, APP_TITLE];
+    document.title = parts.filter(Boolean).join(" — ");
   });
   useEffect(
     () => () => {
       document.title = APP_TITLE;
     },
     [],
+  );
+}
+
+/** Which Discord channel this room belongs to: each text channel has its own room. */
+function ChannelName() {
+  const name = session.value?.channelName;
+  if (!name) return null;
+  return (
+    <span class="ml-3 min-w-0 truncate border-l border-white/10 pl-3 text-sm text-muted" title={`This room belongs to #${name} on Discord`}>
+      #{name}
+    </span>
   );
 }
 
@@ -39,6 +52,7 @@ export function SessionView() {
       <ConnectionBanner />
       <header class="flex h-(--header-h) items-center px-4 lg:px-6">
         <Logo />
+        <ChannelName />
         {/* Shortcuts only matter with a keyboard; hide the button on touch screens. */}
         <div class="ml-auto hidden pointer-fine:block">
           <ShortcutsHelp dialogRef={shortcutsRef} />

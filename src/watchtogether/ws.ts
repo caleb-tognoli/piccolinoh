@@ -10,7 +10,7 @@ import type { LookupEntry } from "./lookups.js";
 import { recordListener, setViewerSource } from "./plays.js";
 import { clientMessageSchema } from "./protocol.js";
 import { onSessionChange, serializeForClient, type Session } from "./session.js";
-import { findSessionForGuild, getSession } from "./store.js";
+import { getSession, sessionsForGuild } from "./store.js";
 
 const HELLO_TIMEOUT_MS = 5_000;
 /** Well inside the token's hour, so a connected browser always holds a valid one. */
@@ -62,12 +62,12 @@ function playlistsMessage(session: Session) {
   return { type: "playlists", playlists: playlistsOpen() ? playlistSummaries(session.guildId) : [] };
 }
 
-// Every browser in the room gets the list; those viewing a playlist get its tracks.
+// Playlists belong to the guild: every browser in each of its rooms gets the
+// list; those viewing a playlist get its tracks.
 onPlaylistChange((guildId, playlistId, gone) => {
-  const session = findSessionForGuild(guildId);
-  if (!session) return;
-  broadcast(session, playlistsMessage(session));
-  const watchers = [...session.clients].filter((ws) => clients.get(ws)?.following === playlistId);
+  const sessions = sessionsForGuild(guildId);
+  for (const session of sessions) broadcast(session, playlistsMessage(session));
+  const watchers = sessions.flatMap((s) => [...s.clients]).filter((ws) => clients.get(ws)?.following === playlistId);
   if (watchers.length === 0) return;
   const playlist = gone ? undefined : getPlaylist(playlistId);
   const payload = playlist ? { type: "playlist", playlist: playlistDetail(playlist) } : { type: "playlistGone", playlistId };

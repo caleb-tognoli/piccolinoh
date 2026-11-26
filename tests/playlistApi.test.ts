@@ -10,7 +10,7 @@ import { LOOKUPS_PER_MINUTE, type LookupService, resetLookupLimits, setLookupSer
 import { addTracks, findPlaylist, getPlaylist } from "../src/watchtogether/playlists.js";
 import { startServer } from "../src/watchtogether/server.js";
 import { onAction, type LastAction, type Session } from "../src/watchtogether/session.js";
-import { getOrCreateSessionForGuild, openStore, resetStore } from "../src/watchtogether/store.js";
+import { getOrCreateRoom, openStore, resetStore } from "../src/watchtogether/store.js";
 import { track } from "./helpers.js";
 
 let app: FastifyInstance;
@@ -22,7 +22,7 @@ beforeEach(async () => {
   resetStore();
   db = openDatabase(":memory:");
   openStore(db);
-  session = getOrCreateSessionForGuild("g1");
+  session = getOrCreateRoom("g1", "g1-ch");
   app = await startServer(0);
   port = (app.server.address() as AddressInfo).port;
 });

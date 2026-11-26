@@ -4,7 +4,7 @@ import { openDatabase } from "../src/db.js";
 import { applyControl, handlePlaybackError } from "../src/watchtogether/control.js";
 import { recordListener, setStatsOptOut, setViewerSource } from "../src/watchtogether/plays.js";
 import type { Session } from "../src/watchtogether/session.js";
-import { closeStore, forgetGuild, getOrCreateSessionForGuild, openStore, resetStore } from "../src/watchtogether/store.js";
+import { closeRoom, closeStore, forgetGuild, getOrCreateRoom, openStore, resetStore } from "../src/watchtogether/store.js";
 import { track } from "./helpers.js";
 
 const alice = { by: "Alice", userId: "u1" };
@@ -37,7 +37,7 @@ beforeEach(() => {
   resetStore();
   db = openDatabase(":memory:");
   openStore(db);
-  session = getOrCreateSessionForGuild("g1");
+  session = getOrCreateRoom("g1", "g1-ch");
   setViewerSource(() => []);
 });
 
@@ -121,7 +121,7 @@ describe("play log", () => {
     vi.advanceTimersByTime(60_000); // downtime doesn't count
     openStore(db);
 
-    const restored = getOrCreateSessionForGuild("g1");
+    const restored = getOrCreateRoom("g1", "g1-ch");
     applyControl(restored, { kind: "play" });
     vi.advanceTimersByTime(6_000);
 
@@ -148,6 +148,18 @@ describe("play log", () => {
     expect(plays()).toEqual([]);
     expect(db.prepare("SELECT COUNT(*) AS n FROM play_listeners").get()).toEqual({ n: 0 });
     expect(db.prepare("SELECT COUNT(*) AS n FROM stats_optouts").get()).toEqual({ n: 0 });
+  });
+
+  it("keeps a deleted channel's plays, ending the one that was playing", () => {
+    applyControl(session, { kind: "enqueue", tracks: [track("a", 60)] }, alice);
+    vi.advanceTimersByTime(4_000);
+    closeRoom("g1-ch");
+    vi.advanceTimersByTime(60_000);
+
+    const [play] = plays();
+    expect(play).toMatchObject({ video_id: "a", added_by: "u1", outcome: "interrupted" });
+    expect(play!.played_sec).toBeCloseTo(4, 1);
+    expect(plays()).toHaveLength(1);
   });
 
   it("doesn't credit anyone when the adder isn't named", () => {

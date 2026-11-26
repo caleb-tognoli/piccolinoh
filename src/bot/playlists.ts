@@ -223,7 +223,7 @@ export async function onPlaylistClick(click: Click, session: Session, args: stri
     case "delok": {
       deletePlaylist(playlist.id);
       const action: LastAction = { kind: "playlistDelete", name: playlist.name, count: playlist.tracks.length, by: who(click).by! };
-      const hasPlayer = livePlayer(click.guildId) !== undefined;
+      const hasPlayer = livePlayer(session.id) !== undefined;
       // The action log posts it above the player; with no player, post it here.
       emitAction(session, action);
       await click.update(noticeView(`Deleted **${esc(playlist.name)}**.`));

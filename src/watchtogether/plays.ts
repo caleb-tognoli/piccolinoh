@@ -96,6 +96,21 @@ export function dropPlay(session: Session): void {
   open.delete(session);
 }
 
+/** A room closed but stays in stats: its current play ends as interrupted, keeping the time it played. */
+export function endPlay(session: Session): void {
+  const play = open.get(session);
+  if (!play) return;
+  open.delete(session);
+  if (!db) return;
+  const now = Date.now();
+  bank(play, now);
+  safely("end play", () =>
+    db!
+      .prepare("UPDATE plays SET ended_at = ?, played_sec = ?, outcome = 'interrupted' WHERE id = ?")
+      .run(now, play.playedMs / 1000, play.id),
+  );
+}
+
 /** A named person is in the room: they count as a listener of what's playing. */
 export function recordListener(session: Session, userId: string): void {
   const play = open.get(session);

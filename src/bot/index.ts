@@ -1,10 +1,11 @@
 import { Client, Events, GatewayIntentBits, MessageFlags } from "discord.js";
 import { config } from "../config.js";
 import { logger } from "../logger.js";
-import { forgetGuild, getOrCreateSessionForGuild } from "../watchtogether/store.js";
+import { closeRoom, forgetGuild, getOrCreateRoom, renameRoom, sessionsForGuild } from "../watchtogether/store.js";
 import { handleButton } from "./buttons.js";
 import { commands as basics } from "./commands.js";
-import { startActionLog } from "./log.js";
+import { forgetLog, startActionLog } from "./log.js";
+import { forgetPlayer } from "./player.js";
 import { playlistCommand } from "./playlists.js";
 
 const commands = [...basics, playlistCommand];
@@ -36,9 +37,27 @@ export async function startBot(): Promise<Client> {
 
   // Kicked or the server was deleted (an outage is GuildUnavailable instead).
   client.on(Events.GuildDelete, (guild) => {
+    for (const session of sessionsForGuild(guild.id)) forgetRoom(session.id);
     forgetGuild(guild.id);
-    logger.info({ guildId: guild.id }, "left a server: room and playlists deleted");
+    logger.info({ guildId: guild.id }, "left a server: rooms and playlists deleted");
   });
+
+  // Each text channel (or thread) has its own room. A deleted one closes; its
+  // plays stay in the server's stats.
+  const channelGone = (channelId: string) => {
+    const session = closeRoom(channelId);
+    if (!session) return;
+    forgetRoom(session.id);
+    logger.info({ guildId: session.guildId, channelId, roomId: session.id }, "channel deleted: room closed");
+  };
+  client.on(Events.ChannelDelete, (channel) => {
+    if (!channel.isDMBased()) channelGone(channel.id);
+  });
+  client.on(Events.ThreadDelete, (thread) => channelGone(thread.id));
+  client.on(Events.ChannelUpdate, (_old, channel) => {
+    if (!channel.isDMBased()) renameRoom(channel.id, channel.name);
+  });
+  client.on(Events.ThreadUpdate, (_old, thread) => renameRoom(thread.id, thread.name));
 
   client.on(Events.InteractionCreate, async (interaction) => {
     if (!interaction.inCachedGuild()) return;
@@ -50,7 +69,7 @@ export async function startBot(): Promise<Client> {
       return;
     }
     if (!interaction.isChatInputCommand() && !interaction.isButton()) return;
-    const session = getOrCreateSessionForGuild(interaction.guildId);
+    const session = getOrCreateRoom(interaction.guildId, interaction.channelId, interaction.channel?.name);
     const label = interaction.isButton() ? interaction.customId : interaction.commandName;
 
     try {
@@ -89,4 +108,10 @@ async function clearGuildCommands(client: Client<true>): Promise<void> {
       logger.warn({ err, guildId: guild.id }, "failed to clear server-only commands");
     }
   }
+}
+
+/** Lets go of a closed room's Discord-side state: its player and log line. */
+function forgetRoom(roomId: string): void {
+  forgetPlayer(roomId);
+  forgetLog(roomId);
 }

@@ -25,6 +25,10 @@ export interface Chapter {
 export interface SerializedSession {
   id: string;
   guildId: string;
+  /** The Discord channel the room belongs to. */
+  channelId?: string;
+  /** That channel's name, shown as "#name". */
+  channelName?: string;
   epoch: number;
   current?: CurrentTrack;
   queue: Track[];

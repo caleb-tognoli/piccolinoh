@@ -97,7 +97,7 @@ describe("player", () => {
     expect(first.edit).not.toHaveBeenCalled();
     expect(first.delete).toHaveBeenCalledOnce();
     expect(transcript(channel)).toEqual(["[player]"]);
-    expect(livePlayer(session.guildId)?.id).toBe(channel.sent[0]!.id);
+    expect(livePlayer(session.id)?.id).toBe(channel.sent[0]!.id);
   });
 
   it("waits for `before` so the player lands below a reply", async () => {
@@ -138,27 +138,27 @@ describe("player", () => {
     applyControl(session, { kind: "pause" }, { silent: true });
     await flush();
     expect(player.edit).toHaveBeenCalledOnce();
-    expect(livePlayer(session.guildId)?.id).toBe(player.id);
+    expect(livePlayer(session.id)?.id).toBe(player.id);
 
     channel.send.mockRejectedValueOnce(new Error("Missing Permissions"));
     player.edit.mockRejectedValueOnce(new Error("Unknown Message"));
     applyControl(session, { kind: "play" }, { silent: true });
     await flush();
-    expect(livePlayer(session.guildId)).toBeUndefined();
+    expect(livePlayer(session.id)).toBeUndefined();
   });
 
   it("adopting a fresh render leaves it be; adopting an old player re-posts it", async () => {
     const fresh = await channel.send({});
     adoptPlayer(fresh as unknown as Message, session);
     await flush();
-    expect(livePlayer(session.guildId)?.id).toBe(fresh.id);
+    expect(livePlayer(session.id)?.id).toBe(fresh.id);
     expect(channel.send).toHaveBeenCalledOnce();
 
     const old = await channel.send({});
     adoptPlayer(old as unknown as Message, session, false);
     await flush();
     expect(old.delete).toHaveBeenCalledOnce();
-    expect(livePlayer(session.guildId)?.id).toBe(channel.sent.at(-1)!.id);
+    expect(livePlayer(session.id)?.id).toBe(channel.sent.at(-1)!.id);
     expect(old.edit).not.toHaveBeenCalled();
   });
 });

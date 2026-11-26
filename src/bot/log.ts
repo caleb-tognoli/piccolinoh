@@ -18,21 +18,21 @@ const chains = new Map<string, Promise<unknown>>();
 const noPings = { parse: [] };
 
 /** True when nothing but the live player was posted after `message`. */
-async function onlyPlayerAfter(message: Message): Promise<boolean> {
+async function onlyPlayerAfter(roomId: string, message: Message): Promise<boolean> {
   if (!message.channel.isSendable()) return false;
   const newer = await message.channel.messages.fetch({ after: message.id, limit: 5 }).catch(() => undefined);
   if (!newer) return false;
-  const playerId = livePlayer(message.guildId ?? "")?.id;
+  const playerId = livePlayer(roomId)?.id;
   return newer.every((m) => m.id === playerId);
 }
 
 /** Posts or merges a line; resolves true when a new line was posted. */
-async function write(guildId: string, channel: SendableChannels, action: LastAction): Promise<boolean> {
-  const previous = lastLines.get(guildId);
+async function write(roomId: string, channel: SendableChannels, action: LastAction): Promise<boolean> {
+  const previous = lastLines.get(roomId);
   if (
     merges(previous, action) &&
     previous.message.channelId === channel.id &&
-    (await onlyPlayerAfter(previous.message))
+    (await onlyPlayerAfter(roomId, previous.message))
   ) {
     const next = stack(action, previous);
     const edited = await previous.message
@@ -47,24 +47,30 @@ async function write(guildId: string, channel: SendableChannels, action: LastAct
 
   const line = stack(action);
   const message = await channel.send({ content: lineText(line.action, line.titles), allowedMentions: noPings });
-  lastLines.set(guildId, { ...line, message });
+  lastLines.set(roomId, { ...line, message });
   return true;
 }
 
 function logAction(session: Session, action: LastAction): void {
-  const channel = livePlayer(session.guildId)?.channel;
+  const roomId = session.id;
+  const channel = livePlayer(roomId)?.channel;
   if (!channel?.isSendable()) return; // no player yet → nowhere to log
-  const { guildId } = session;
-  // One line at a time per guild, so merges see the line before them.
-  const posted = (chains.get(guildId) ?? Promise.resolve())
-    .then(() => write(guildId, channel, action))
+  // One line at a time per room, so merges see the line before them.
+  const posted = (chains.get(roomId) ?? Promise.resolve())
+    .then(() => write(roomId, channel, action))
     .catch((err: unknown) => {
-      logger.warn({ err, guildId }, "failed to write action log line");
+      logger.warn({ err, roomId }, "failed to write action log line");
       return false;
     });
-  chains.set(guildId, posted);
+  chains.set(roomId, posted);
   // Same tick as the session change, so the player moves once, below the line.
   void followLogLine(session, posted);
+}
+
+/** The room closed: forget its last line. */
+export function forgetLog(roomId: string): void {
+  lastLines.delete(roomId);
+  chains.delete(roomId);
 }
 
 /** Starts posting a log line for every action that isn't silent. */

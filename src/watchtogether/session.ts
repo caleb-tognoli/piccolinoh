@@ -42,6 +42,10 @@ export function plainTrack(current: CurrentTrack): Track {
 export interface Session {
   id: string;
   guildId: string;
+  /** The Discord text channel (or thread) the room belongs to; absent on a guild's room from before rooms per channel until a channel takes it over. */
+  channelId?: string;
+  /** That channel's name, shown on the site as "#name". */
+  channelName?: string;
   /** Bumped on every timeline change (track, play/pause, seek) so clients can drop stale state. */
   epoch: number;
   current?: CurrentTrack;

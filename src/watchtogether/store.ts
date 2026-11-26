@@ -1,17 +1,20 @@
-// Rooms by id and by guild. With a database open (openStore), every room and
-// its live state is saved there and reloaded on the next start, so room ids
-// and join links survive restarts. Without one (tests) rooms live in memory only.
+// Rooms by id and by Discord text channel (a thread counts as its own
+// channel). With a database open (openStore), every room and its live state is
+// saved there and reloaded on the next start, so room ids and join links
+// survive restarts. Without one (tests) rooms live in memory only.
 import type { DatabaseSync } from "node:sqlite";
 import { z } from "zod";
 import { transaction } from "../db.js";
 import { logger } from "../logger.js";
-import { closePlays, currentPlayId, dropPlay, endUnclaimedPlays, openPlays, resumePlay } from "./plays.js";
+import { closePlays, currentPlayId, dropPlay, endPlay, endUnclaimedPlays, openPlays, resumePlay } from "./plays.js";
 import { closePlaylists, forgetGuildPlaylists, openPlaylists } from "./playlists.js";
-import { createSession, onSessionChange, plainTrack, type Session } from "./session.js";
+import { createSession, notifySessionChange, onSessionChange, plainTrack, type Session } from "./session.js";
 import { derivePosition } from "./timeline.js";
 
 const sessionsById = new Map<string, Session>();
-const sessionsByGuild = new Map<string, Session>();
+const sessionsByChannel = new Map<string, Session>();
+/** A guild's room from before rooms per channel, until a channel takes it over. */
+const unclaimedByGuild = new Map<string, Session>();
 
 /** How long after a change a room's state is written, so bursts of changes save once. */
 export const SAVE_DELAY_MS = 1_000;
@@ -47,17 +50,62 @@ export function getSession(id: string): Session | undefined {
   return sessionsById.get(id);
 }
 
-export function findSessionForGuild(guildId: string): Session | undefined {
-  return sessionsByGuild.get(guildId);
+/** Every open room in a guild (they share its playlists). */
+export function sessionsForGuild(guildId: string): Session[] {
+  return [...sessionsById.values()].filter((s) => s.guildId === guildId);
 }
 
-export function getOrCreateSessionForGuild(guildId: string): Session {
-  let session = sessionsByGuild.get(guildId);
-  if (!session) {
-    session = createSession(guildId);
-    db?.prepare("INSERT INTO rooms (id, guild_id, created_at) VALUES (?, ?, ?)").run(session.id, guildId, Date.now());
-    add(session);
+/**
+ * The room of a text channel or thread, made on first use. The guild's room
+ * from before rooms per channel, if it still has one, becomes this channel's.
+ * `channelName` keeps the room's "#name" current.
+ */
+export function getOrCreateRoom(guildId: string, channelId: string, channelName?: string): Session {
+  const existing = sessionsByChannel.get(channelId);
+  if (existing) {
+    if (channelName !== undefined) renameRoom(channelId, channelName);
+    return existing;
   }
+  const unclaimed = unclaimedByGuild.get(guildId);
+  if (unclaimed) {
+    unclaimedByGuild.delete(guildId);
+    claim(unclaimed, channelId, channelName);
+    sessionsByChannel.set(channelId, unclaimed);
+    db?.prepare("UPDATE rooms SET channel_id = ?, channel_name = ? WHERE id = ?").run(channelId, channelName ?? null, unclaimed.id);
+    logger.info({ roomId: unclaimed.id, guildId, channelId }, "store: a channel took over the guild's room");
+    notifySessionChange(unclaimed);
+    return unclaimed;
+  }
+  const session = createSession(guildId);
+  claim(session, channelId, channelName);
+  db
+    ?.prepare("INSERT INTO rooms (id, guild_id, channel_id, channel_name, created_at) VALUES (?, ?, ?, ?, ?)")
+    .run(session.id, guildId, channelId, channelName ?? null, Date.now());
+  add(session);
+  return session;
+}
+
+/** A channel was renamed: its room, if it has one, shows the new name. */
+export function renameRoom(channelId: string, channelName: string): void {
+  const session = sessionsByChannel.get(channelId);
+  if (!session || session.channelName === channelName) return;
+  session.channelName = channelName;
+  db?.prepare("UPDATE rooms SET channel_name = ? WHERE id = ?").run(channelName, session.id);
+  notifySessionChange(session);
+}
+
+/**
+ * The channel was deleted: its room closes (browsers disconnected, playback
+ * and queue gone) but its row stays, so what played there still counts in
+ * stats. Returns the closed room, if there was one.
+ */
+export function closeRoom(channelId: string): Session | undefined {
+  const session = sessionsByChannel.get(channelId);
+  if (!session) return undefined;
+  remove(session, "channel deleted");
+  endPlay(session);
+  db?.prepare("UPDATE rooms SET closed_at = ? WHERE id = ?").run(Date.now(), session.id);
+  db?.prepare("DELETE FROM room_state WHERE room_id = ?").run(session.id);
   return session;
 }
 
@@ -76,12 +124,16 @@ export function openStore(database: DatabaseSync): void {
   openPlaylists(db);
   const rows = db
     .prepare(
-      `SELECT r.id, r.guild_id, s.state FROM rooms r
+      `SELECT r.id, r.guild_id, r.channel_id, r.channel_name, s.state FROM rooms r
        LEFT JOIN room_state s ON s.room_id = r.id
-       WHERE r.channel_id IS NULL`,
+       WHERE r.closed_at IS NULL`,
     )
-    .all() as { id: string; guild_id: string; state: string | null }[];
-  for (const row of rows) add(restore(row.id, row.guild_id, row.state));
+    .all() as { id: string; guild_id: string; channel_id: string | null; channel_name: string | null; state: string | null }[];
+  for (const row of rows) {
+    const session = restore(row.id, row.guild_id, row.state);
+    if (row.channel_id !== null) claim(session, row.channel_id, row.channel_name ?? undefined);
+    add(session);
+  }
   endUnclaimedPlays();
   unsubscribe = onSessionChange(markDirty);
   logger.info({ rooms: rows.length }, "store: rooms loaded");
@@ -96,15 +148,10 @@ export function closeStore(): void {
   drop();
 }
 
-/** The bot left `guildId`: closes its room and deletes everything kept about it, play log and playlists included. */
+/** The bot left `guildId`: closes its rooms and deletes everything kept about them, play log and playlists included. */
 export function forgetGuild(guildId: string): void {
-  const session = sessionsByGuild.get(guildId);
-  if (session) {
-    clearTimeout(session.advanceTimer);
-    for (const ws of session.clients) ws.close(1000, "room closed");
-    sessionsById.delete(session.id);
-    sessionsByGuild.delete(guildId);
-    dirty.delete(session);
+  for (const session of sessionsForGuild(guildId)) {
+    remove(session, "room closed");
     dropPlay(session);
   }
   db?.prepare("DELETE FROM rooms WHERE guild_id = ?").run(guildId);
@@ -122,9 +169,25 @@ export function resetStore(): void {
   drop();
 }
 
+function claim(session: Session, channelId: string, channelName: string | undefined): void {
+  session.channelId = channelId;
+  if (channelName !== undefined) session.channelName = channelName;
+}
+
 function add(session: Session): void {
   sessionsById.set(session.id, session);
-  sessionsByGuild.set(session.guildId, session);
+  if (session.channelId !== undefined) sessionsByChannel.set(session.channelId, session);
+  else unclaimedByGuild.set(session.guildId, session);
+}
+
+/** Takes a room out of the store: stops its timer, disconnects its browsers and forgets unsaved changes. */
+function remove(session: Session, reason: string): void {
+  clearTimeout(session.advanceTimer);
+  for (const ws of session.clients) ws.close(1000, reason);
+  sessionsById.delete(session.id);
+  if (session.channelId !== undefined) sessionsByChannel.delete(session.channelId);
+  if (unclaimedByGuild.get(session.guildId) === session) unclaimedByGuild.delete(session.guildId);
+  dirty.delete(session);
 }
 
 function detach(): void {
@@ -140,7 +203,8 @@ function detach(): void {
 function drop(): void {
   for (const session of sessionsById.values()) clearTimeout(session.advanceTimer);
   sessionsById.clear();
-  sessionsByGuild.clear();
+  sessionsByChannel.clear();
+  unclaimedByGuild.clear();
 }
 
 function markDirty(session: Session): void {

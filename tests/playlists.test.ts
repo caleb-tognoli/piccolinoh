@@ -21,7 +21,7 @@ import {
   restoreTrack,
 } from "../src/watchtogether/playlists.js";
 import type { Session } from "../src/watchtogether/session.js";
-import { closeStore, forgetGuild, getOrCreateSessionForGuild, openStore, resetStore } from "../src/watchtogether/store.js";
+import { closeStore, forgetGuild, getOrCreateRoom, openStore, resetStore } from "../src/watchtogether/store.js";
 import { track } from "./helpers.js";
 
 const alice = { by: "Alice", userId: "u1" };
@@ -42,7 +42,7 @@ beforeEach(() => {
   resetStore();
   db = openDatabase(":memory:");
   openStore(db);
-  session = getOrCreateSessionForGuild("g1");
+  session = getOrCreateRoom("g1", "g1-ch");
 });
 
 afterEach(() => {
@@ -182,7 +182,7 @@ describe("queueing a playlist", () => {
     queuePlaylist(session, playlist, alice);
     closeStore();
     openStore(db);
-    const restored = getOrCreateSessionForGuild("g1");
+    const restored = getOrCreateRoom("g1", "g1-ch");
     expect(restored.current?.fromPlaylist).toEqual({ id: playlist.id, name: "p" });
     expect(restored.queue[0]?.fromPlaylist).toEqual({ id: playlist.id, name: "p" });
   });

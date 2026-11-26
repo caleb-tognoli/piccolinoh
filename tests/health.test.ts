@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { DISCORD_DOWN_EXIT_MS, healthStatus, setDiscordProbe, shouldRestart, startWatchdog } from "../src/health.js";
-import { connectedBrowsers, getOrCreateSessionForGuild, resetStore } from "../src/watchtogether/store.js";
+import { connectedBrowsers, getOrCreateRoom, resetStore } from "../src/watchtogether/store.js";
 import type { WebSocket } from "ws";
 
 afterEach(() => {
@@ -23,7 +23,7 @@ describe("shouldRestart", () => {
 
 describe("healthStatus", () => {
   it("reports Discord and the number of browsers", () => {
-    getOrCreateSessionForGuild("g").clients.add({ close: () => {} } as unknown as WebSocket);
+    getOrCreateRoom("g", "g-ch").clients.add({ close: () => {} } as unknown as WebSocket);
     expect(connectedBrowsers()).toBe(1);
     expect(healthStatus()).toEqual({ ok: false, discord: false, browsers: 1 });
     setDiscordProbe(() => true);

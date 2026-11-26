@@ -6,7 +6,7 @@ import { signJoinToken, verifyJoinToken } from "../src/joinToken.js";
 import { applyControl } from "../src/watchtogether/control.js";
 import { startServer } from "../src/watchtogether/server.js";
 import type { Session } from "../src/watchtogether/session.js";
-import { getOrCreateSessionForGuild, resetStore } from "../src/watchtogether/store.js";
+import { getOrCreateRoom, resetStore } from "../src/watchtogether/store.js";
 import { track } from "./helpers.js";
 
 let app: FastifyInstance;
@@ -15,7 +15,7 @@ let session: Session;
 
 beforeEach(async () => {
   resetStore();
-  session = getOrCreateSessionForGuild("test-guild");
+  session = getOrCreateRoom("test-guild", "test-guild-ch");
   app = await startServer(0);
   port = (app.server.address() as AddressInfo).port;
 });

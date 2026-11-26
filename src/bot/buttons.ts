@@ -20,7 +20,7 @@ async function onPlayer(click: Click, session: Session, op: string): Promise<unk
   if (op === "join") return click.reply(joinReply(session, person(click)));
   if (op === "queue") return click.reply(queueReply(session));
 
-  const live = livePlayer(click.guildId);
+  const live = livePlayer(session.id);
   // No player tracked (e.g. after a restart): this message becomes the live one,
   // before the change, so its log line lands in this channel.
   if (!live) adoptPlayer(click.message, session, false);
