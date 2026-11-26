@@ -4,6 +4,7 @@ import { type JoinIdentity, signJoinToken, verifyJoinToken } from "../joinToken.
 import { logger } from "../logger.js";
 import { ensureChapters } from "./chapters.js";
 import { applyControl, handlePlaybackError, setAutoplay } from "./control.js";
+import { browserJoined, watchIdle } from "./idle.js";
 import { handlePlaylistRequest, playlistDetail, playlistSummaries, type Reply } from "./playlistApi.js";
 import { getPlaylist, onPlaylistChange, playlistsOpen } from "./playlists.js";
 import type { LookupEntry } from "./lookups.js";
@@ -123,6 +124,7 @@ export function attachSocket(ws: WebSocket): void {
       send(ws, stateMessage(session));
       send(ws, playlistsMessage(session));
       broadcastPresence(session);
+      browserJoined(session);
       return;
     }
 
@@ -170,5 +172,6 @@ export function attachSocket(ws: WebSocket): void {
     if (!session) return;
     session.clients.delete(ws);
     broadcastPresence(session);
+    watchIdle(session);
   });
 }

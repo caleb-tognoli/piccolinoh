@@ -7,6 +7,7 @@ import { z } from "zod";
 import { transaction } from "../db.js";
 import { logger } from "../logger.js";
 import { closePlays, currentPlayId, dropPlay, endPlay, endUnclaimedPlays, openPlays, resumePlay } from "./plays.js";
+import { stopIdle } from "./idle.js";
 import { closePlaylists, forgetGuildPlaylists, openPlaylists } from "./playlists.js";
 import { createSession, notifySessionChange, onSessionChange, plainTrack, type Session } from "./session.js";
 import { derivePosition } from "./timeline.js";
@@ -42,7 +43,18 @@ const savedStateSchema = z.object({
     .extend({ positionSec: z.number().min(0), /** Its open row in the play log. */ playId: z.number().int().optional() })
     .optional(),
   queue: z.array(trackSchema),
-  history: z.array(trackSchema),
+  history: z.array(
+    trackSchema.extend({
+      endedAtMs: z.number().optional(),
+      end: z
+        .discriminatedUnion("how", [
+          z.object({ how: z.literal("finished") }),
+          z.object({ how: z.literal("skipped"), by: z.string().optional() }),
+          z.object({ how: z.literal("autoSkipped") }),
+        ])
+        .optional(),
+    }),
+  ),
 });
 type SavedState = z.infer<typeof savedStateSchema>;
 
@@ -183,6 +195,7 @@ function add(session: Session): void {
 /** Takes a room out of the store: stops its timer, disconnects its browsers and forgets unsaved changes. */
 function remove(session: Session, reason: string): void {
   clearTimeout(session.advanceTimer);
+  stopIdle(session);
   for (const ws of session.clients) ws.close(1000, reason);
   sessionsById.delete(session.id);
   if (session.channelId !== undefined) sessionsByChannel.delete(session.channelId);

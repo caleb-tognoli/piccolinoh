@@ -1,5 +1,5 @@
 import { logger } from "../logger.js";
-import { emitAction, type LastAction, notifySessionChange, type Session, type Track, type TrackEnd } from "./session.js";
+import { emitAction, type LastAction, notifySessionChange, type PlayedTrack, type Session, type Track, type TrackEnd } from "./session.js";
 import { advance, derivePosition, scheduleAdvance } from "./timeline.js";
 
 export type ControlAction =
@@ -44,7 +44,7 @@ export interface ControlOptions {
 /** How a skip ends the current track, for the play log. */
 function skipEnd(opts: ControlOptions): TrackEnd {
   if (opts.note?.kind === "autoSkip") return { how: "autoSkipped" };
-  return { how: "skipped", ...(opts.userId ? { byUserId: opts.userId } : {}) };
+  return { how: "skipped", ...(opts.userId ? { byUserId: opts.userId } : {}), ...(opts.by ? { by: opts.by } : {}) };
 }
 
 /**
@@ -52,7 +52,8 @@ function skipEnd(opts: ControlOptions): TrackEnd {
  * included), and from a playlist only when queued from one now.
  */
 function stamp(track: Track, opts: ControlOptions): Track {
-  const { addedBy: _a, fromPlaylist: _f, ...rest } = track;
+  // History entries also carry how and when they played, which a queued track doesn't.
+  const { addedBy: _a, fromPlaylist: _f, end: _e, endedAtMs: _t, ...rest } = track as PlayedTrack;
   return {
     ...rest,
     ...(opts.userId && opts.by ? { addedBy: { userId: opts.userId, name: opts.by } } : {}),

@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { applyControl, handlePlaybackError } from "../src/watchtogether/control.js";
 import { createSession, onSessionChange } from "../src/watchtogether/session.js";
 import { advance, derivePosition, HISTORY_CAP, scheduleAdvance } from "../src/watchtogether/timeline.js";
 import { track } from "./helpers.js";
@@ -31,8 +32,24 @@ describe("advance", () => {
     advance(session);
     expect(session.current?.videoId).toBe("b");
     expect(session.current?.pausedAtPositionSec).toBeUndefined();
-    expect(session.history).toEqual([track("a")]);
+    expect(session.history).toEqual([{ ...track("a"), endedAtMs: expect.any(Number), end: { how: "skipped" } }]);
     expect(session.epoch).toBe(1);
+  });
+
+  it("records when and how each track ended, and who skipped it", () => {
+    vi.useFakeTimers({ now: 1_000_000 });
+    const session = createSession("g");
+    applyControl(session, { kind: "enqueue", tracks: [track("a", 100), track("b", 100), track("c", 100)] });
+    vi.advanceTimersByTime(100_000); // a finishes
+    applyControl(session, { kind: "skip" }, { by: "Bob", userId: "u1" });
+    handlePlaybackError(session, "browser", "c", 150); // nobody else in the room: a majority
+    expect(session.history).toEqual([
+      { ...track("a", 100), endedAtMs: 1_100_000, end: { how: "finished" } },
+      { ...track("b", 100), endedAtMs: 1_100_000, end: { how: "skipped", by: "Bob" } },
+      { ...track("c", 100), endedAtMs: 1_100_000, end: { how: "autoSkipped" } },
+    ]);
+    clearTimeout(session.advanceTimer);
+    vi.useRealTimers();
   });
 
   it("clears current when the queue is empty", () => {
@@ -51,8 +68,8 @@ describe("advance", () => {
     expect(derivePosition(session)).toBeGreaterThanOrEqual(90);
     expect(session.current!.startedAtServerMs).toBeLessThanOrEqual(before - 90_000 + 50);
     expect(session.current).not.toHaveProperty("startSec");
-    advance(session);
-    expect(session.history).toEqual([track("a", 300)]);
+    advance(session, true, { how: "finished" });
+    expect(session.history).toEqual([{ ...track("a", 300), endedAtMs: expect.any(Number), end: { how: "finished" } }]);
   });
 
   it("keeps only the newest HISTORY_CAP tracks in history", () => {

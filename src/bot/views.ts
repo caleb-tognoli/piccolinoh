@@ -90,6 +90,10 @@ export function describe(action: LastAction): string {
       return "resumed";
     case "pause":
       return "paused";
+    case "idlePause":
+      return "paused · nobody's watching";
+    case "idleResume":
+      return "resumed · someone's back";
     case "skip":
       return `skipped **${esc(action.title)}**`;
     case "start":

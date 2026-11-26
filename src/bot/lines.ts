@@ -15,8 +15,10 @@ const STACK_VERBS: Partial<Record<LastAction["kind"], string>> = {
   enqueue: "queued",
 };
 
-/** Actions with the same group (and the same person) merge; undefined never merges. */
+/** Actions with the same group (and the same person, or both automatic) merge; undefined never merges. */
 export function mergeGroup(action: LastAction): string | undefined {
+  // The automatic pause and resume share one line showing the latest, so a slow reload is one line.
+  if (action.kind === "idlePause" || action.kind === "idleResume") return "idle";
   if (!action.by) return undefined;
   switch (action.kind) {
     case "play":

@@ -39,8 +39,8 @@ export const requestSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("playlistsWith"), videoId }),
   /** Search results or a link's video; a playlist or album link is only named until added. */
   z.object({ kind: z.literal("lookup"), query: z.string().trim().min(1).max(300) }),
-  /** Queues a video this browser looked up. */
-  z.object({ kind: z.literal("enqueueVideo"), videoId, next: z.boolean() }),
+  /** Queues a video this browser looked up, or one the room has; `now` also skips to it. */
+  z.object({ kind: z.literal("enqueueVideo"), videoId, next: z.boolean(), now: z.boolean().optional() }),
   /** Resolves a playlist or album link and queues it, or adds it to a playlist. */
   z.object({
     kind: z.literal("addCollection"),

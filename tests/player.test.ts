@@ -205,14 +205,19 @@ describe("action log", () => {
     expect(channel.sent.at(-1)!.edit).not.toHaveBeenCalled();
   });
 
-  it("merges the same person's repeats into the line above the player", async () => {
+  it("merges the same person's repeats into the line above the player, re-posting it", async () => {
     await withPlayer();
     queue("e", "Bob");
+    await flush();
+    const first = channel.sent.find((m) => m.content === "-# Bob queued **title e** (#4)")!;
     queue("f", "Bob");
     await flush();
     applyControl(session, { kind: "clear" }, { by: "Bob" });
     await flush();
     expect(transcript(channel)).toEqual(["-# Bob queued **title e**, **title f**", "-# Bob cleared 5 tracks", "[player]"]);
+    // Never edited, so Discord shows no "(edited)"; the old line is gone instead.
+    expect(first.edit).not.toHaveBeenCalled();
+    expect(first.delete).toHaveBeenCalledOnce();
   });
 
   it("starts a new line for another person or once chat came in between", async () => {

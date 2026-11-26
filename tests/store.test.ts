@@ -124,7 +124,7 @@ describe("persistence", () => {
 
     const after = getOrCreateRoom("g1", "g1-ch");
     expect(after).not.toBe(before);
-    expect(after.history.map((t) => t.videoId)).toEqual(["a"]);
+    expect(after.history).toEqual([{ ...track("a", 100), endedAtMs: expect.any(Number), end: { how: "skipped" } }]);
     expect(after.current?.videoId).toBe("b");
     expect(after.current?.pausedAtPositionSec).toBeCloseTo(4, 1);
     expect(derivePosition(after)).toBeCloseTo(4, 1);

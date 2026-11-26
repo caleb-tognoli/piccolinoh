@@ -59,8 +59,13 @@ export function landingIndex(drag: Pick<Drag, "from" | "to">, i: number): number
 /**
  * Pointer-driven reordering (works with touch, unlike HTML drag and drop): grab an item's handle,
  * drag it, and the others slide aside. The list keeps the new order until the server's next state.
+ * `scrollRef`: the element that scrolls, when it's a wrapper around the list rather than the list.
  */
-export function useListDrag<T>(queue: T[], onMove: (from: number, to: number) => void) {
+export function useListDrag<T>(
+  queue: T[],
+  onMove: (from: number, to: number) => void,
+  scrollRef?: { current: HTMLElement | null },
+) {
   const listRef = useRef<HTMLOListElement>(null);
   const [drag, setDrag] = useState<Drag | null>(null);
   const dragRef = useRef<Drag | null>(null);
@@ -94,7 +99,7 @@ export function useListDrag<T>(queue: T[], onMove: (from: number, to: number) =>
   useEffect(() => {
     if (!drag) return;
     let frame = requestAnimationFrame(function step() {
-      const list = listRef.current;
+      const list = scrollRef?.current ?? listRef.current;
       if (list) {
         const { top, bottom } = list.getBoundingClientRect();
         const y = lastClientY.current;

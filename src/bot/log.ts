@@ -1,8 +1,8 @@
 // The action log: one small line per thing that happened, posted in the live
 // player's channel just above the player. Slash commands answer with their own
 // line (their actions arrive silent); this covers buttons, the site and
-// automatic events. Quick repeats by the same person edit the last line
-// instead of posting a new one.
+// automatic events. Quick repeats by the same person replace the last line
+// with one that stacks them.
 import type { Message, SendableChannels } from "discord.js";
 import { logger } from "../logger.js";
 import { type LastAction, onAction, type Session } from "../watchtogether/session.js";
@@ -26,28 +26,24 @@ async function onlyPlayerAfter(roomId: string, message: Message): Promise<boolea
   return newer.every((m) => m.id === playerId);
 }
 
-/** Posts or merges a line; resolves true when a new line was posted. */
+/**
+ * Posts a line, or merges it into the last one: the stacked line is posted new
+ * and the old one deleted (never edited, so Discord shows no "(edited)").
+ * Resolves true, since a line was always posted.
+ */
 async function write(roomId: string, channel: SendableChannels, action: LastAction): Promise<boolean> {
   const previous = lastLines.get(roomId);
-  if (
+  const merged =
     merges(previous, action) &&
     previous.message.channelId === channel.id &&
     (await onlyPlayerAfter(roomId, previous.message))
-  ) {
-    const next = stack(action, previous);
-    const edited = await previous.message
-      .edit({ content: lineText(next.action, next.titles), allowedMentions: noPings })
-      .then(() => true)
-      .catch(() => false);
-    if (edited) {
-      Object.assign(previous, next);
-      return false;
-    }
-  }
+      ? previous
+      : undefined;
 
-  const line = stack(action);
+  const line = stack(action, merged);
   const message = await channel.send({ content: lineText(line.action, line.titles), allowedMentions: noPings });
   lastLines.set(roomId, { ...line, message });
+  if (merged) await merged.message.delete().catch(() => undefined);
   return true;
 }
 

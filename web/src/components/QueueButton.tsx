@@ -1,16 +1,14 @@
 import { Check, ChevronDown, Plus, Shuffle, SkipForward } from "lucide-preact";
 import type { ComponentChildren } from "preact";
-import { createPortal } from "preact/compat";
-import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { useRef, useState } from "preact/hooks";
 import { connected } from "../store";
 import { cn } from "../ui/cn";
+import { Menu, MENU_ITEM } from "../ui/Menu";
 
 export type QueueHow = { next: boolean; shuffle: boolean };
 
 /** What the arrow offers besides the main action: playing next, and (for many tracks) shuffled. */
 type Extra = "next" | "shuffled";
-
-const MENU_WIDTH_PX = 160;
 
 const looks = {
   primary: "bg-accent text-accent-ink hover:bg-accent-strong",
@@ -92,7 +90,7 @@ export function QueueButton({
         </button>
       )}
       {open && arrow.current && (
-        <Menu
+        <ExtrasMenu
           anchor={arrow.current}
           extras={extras}
           onClose={() => setOpen(false)}
@@ -106,7 +104,7 @@ export function QueueButton({
   );
 }
 
-function Menu({
+function ExtrasMenu({
   anchor,
   extras,
   onClose,
@@ -117,69 +115,18 @@ function Menu({
   onClose: () => void;
   onPick: (how: QueueHow) => void;
 }) {
-  const menu = useRef<HTMLDivElement>(null);
-  const [pos, setPos] = useState<{ left: number; top?: number; bottom?: number }>({ left: 0, top: 0 });
-
-  // Under the arrow, right edges lined up; above it when there's no room below.
-  useLayoutEffect(() => {
-    const r = anchor.getBoundingClientRect();
-    const left = Math.max(8, Math.min(window.innerWidth - MENU_WIDTH_PX - 8, r.right - MENU_WIDTH_PX));
-    const below = window.innerHeight - r.bottom;
-    setPos(below < 120 && r.top > below ? { left, bottom: window.innerHeight - r.top + 4 } : { left, top: r.bottom + 4 });
-    menu.current?.querySelector<HTMLButtonElement>("button")?.focus();
-  }, [anchor]);
-
-  // Outside clicks, Escape, scrolling and resizing close it.
-  useEffect(() => {
-    const onDown = (e: PointerEvent) => {
-      const t = e.target as Node;
-      if (!menu.current?.contains(t) && !anchor.contains(t)) onClose();
-    };
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape") return;
-      e.stopPropagation();
-      onClose();
-      anchor.focus();
-    };
-    const onScroll = (e: Event) => {
-      if (!menu.current?.contains(e.target as Node)) onClose();
-    };
-    document.addEventListener("pointerdown", onDown, true);
-    document.addEventListener("keydown", onKey, true);
-    window.addEventListener("scroll", onScroll, true);
-    window.addEventListener("resize", onClose);
-    return () => {
-      document.removeEventListener("pointerdown", onDown, true);
-      document.removeEventListener("keydown", onKey, true);
-      window.removeEventListener("scroll", onScroll, true);
-      window.removeEventListener("resize", onClose);
-    };
-  }, [anchor, onClose]);
-
-  const item = "flex w-full cursor-pointer items-center gap-2 rounded-md px-2.5 py-1.5 text-left outline-none hover:bg-surface focus-visible:bg-surface";
-  return createPortal(
-    <div
-      ref={menu}
-      role="menu"
-      class="fixed z-30 rounded-lg border border-line bg-raised p-1 text-sm text-ink shadow-xl shadow-black/50"
-      style={{
-        width: `${MENU_WIDTH_PX}px`,
-        left: `${pos.left}px`,
-        top: pos.top != null ? `${pos.top}px` : undefined,
-        bottom: pos.bottom != null ? `${pos.bottom}px` : undefined,
-      }}
-    >
+  return (
+    <Menu anchor={anchor} onClose={onClose}>
       {extras.includes("next") && (
-        <button type="button" role="menuitem" class={item} onClick={() => onPick({ next: true, shuffle: false })}>
+        <button type="button" role="menuitem" class={MENU_ITEM} onClick={() => onPick({ next: true, shuffle: false })}>
           <SkipForward class="size-4 text-muted" /> Next
         </button>
       )}
       {extras.includes("shuffled") && (
-        <button type="button" role="menuitem" class={item} onClick={() => onPick({ next: false, shuffle: true })}>
+        <button type="button" role="menuitem" class={MENU_ITEM} onClick={() => onPick({ next: false, shuffle: true })}>
           <Shuffle class="size-4 text-muted" /> Shuffled
         </button>
       )}
-    </div>,
-    document.body,
+    </Menu>
   );
 }

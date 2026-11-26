@@ -29,6 +29,17 @@
   }
 }
 
+/* The now-playing row's little equalizer bars. */
+@keyframes eq {
+  0%,
+  100% {
+    transform: scaleY(0.3);
+  }
+  50% {
+    transform: scaleY(1);
+  }
+}
+
 @layer base {
   :root {
     color-scheme: dark;

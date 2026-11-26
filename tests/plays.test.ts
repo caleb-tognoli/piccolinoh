@@ -1,4 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
+import type { WebSocket } from "ws";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { openDatabase } from "../src/db.js";
 import { applyControl, handlePlaybackError } from "../src/watchtogether/control.js";
@@ -38,8 +39,15 @@ beforeEach(() => {
   db = openDatabase(":memory:");
   openStore(db);
   session = getOrCreateRoom("g1", "g1-ch");
+  watched(session);
   setViewerSource(() => []);
 });
+
+/** Someone has the room open, so it isn't paused for playing to nobody. */
+function watched(room: Session): Session {
+  room.clients.add({ close() {} } as unknown as WebSocket);
+  return room;
+}
 
 afterEach(() => {
   resetStore();
@@ -121,7 +129,7 @@ describe("play log", () => {
     vi.advanceTimersByTime(60_000); // downtime doesn't count
     openStore(db);
 
-    const restored = getOrCreateRoom("g1", "g1-ch");
+    const restored = watched(getOrCreateRoom("g1", "g1-ch"));
     applyControl(restored, { kind: "play" });
     vi.advanceTimersByTime(6_000);
 

@@ -30,7 +30,7 @@ import {
   shuffled,
 } from "./playlists.js";
 import type { PlaylistRequest } from "./protocol.js";
-import { emitAction, plainTrack, type Session, type Track } from "./session.js";
+import { emitAction, type LastAction, plainTrack, type Session, type Track } from "./session.js";
 
 /** Who sent a request, from their socket. */
 export interface Caller {
@@ -192,6 +192,14 @@ export async function handlePlaylistRequest(
   if (request.kind === "enqueueVideo") {
     const { tracks, blocked } = await known(caller, [request.videoId]);
     if (tracks.length === 0) return fail(blocked > 0 ? BLOCKED : "Search again: that result has expired.");
+    if (request.now && session.current) {
+      // Straight to it: queued at the front, then the current track is skipped,
+      // reported as one "started" line.
+      applyControl(session, { kind: "enqueue", tracks, next: true }, { ...by(caller), silent: true });
+      const note: LastAction = { kind: "start", title: tracks[0]!.title, ...(caller.name ? { by: caller.name } : {}) };
+      applyControl(session, { kind: "skip" }, { ...by(caller), note });
+      return ok();
+    }
     applyControl(session, { kind: "enqueue", tracks, next: request.next }, by(caller));
     return ok();
   }

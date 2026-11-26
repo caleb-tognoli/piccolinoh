@@ -20,6 +20,16 @@ export interface Person {
   name: string;
 }
 
+/** How a played track stopped, as the site shows it. */
+export type PlayedEnd = { how: "finished" } | { how: "skipped"; /** Who skipped it, when a named person did. */ by?: string } | { how: "autoSkipped" };
+
+/** A track in the room's history: what played, when it stopped and how. */
+export interface PlayedTrack extends Track {
+  /** When it stopped playing (server ms). Absent on entries saved before this was kept. */
+  endedAtMs?: number;
+  end?: PlayedEnd;
+}
+
 export interface CurrentTrack extends Track {
   startedAtServerMs: number;
   pausedAtPositionSec?: number;
@@ -50,7 +60,7 @@ export interface Session {
   epoch: number;
   current?: CurrentTrack;
   queue: Track[];
-  history: Track[];
+  history: PlayedTrack[];
   /** When false, playback stops after each track instead of advancing the queue. */
   autoplay: boolean;
   advanceTimer?: NodeJS.Timeout;
@@ -65,6 +75,8 @@ export interface Session {
  * Discord / join-link display name; absent for anonymous browsers and automatic events. */
 export type LastAction = { by?: string } & (
   | { kind: "play" | "pause" }
+  /** Paused because nobody was on the site, and resumed when someone came back. */
+  | { kind: "idlePause" | "idleResume" }
   | { kind: "skip"; title: string }
   | { kind: "start"; title: string }
   | { kind: "autoSkip"; title: string }
@@ -134,7 +146,7 @@ export function emitAction(session: Session, action: LastAction, silent = false)
 /** How a track stopped being the current one. */
 export type TrackEnd =
   | { how: "finished" }
-  | { how: "skipped"; /** Discord user id, when a named person skipped. */ byUserId?: string }
+  | { how: "skipped"; /** Discord user id, when a named person skipped. */ byUserId?: string; /** Their display name. */ by?: string }
   | { how: "autoSkipped" };
 
 /**

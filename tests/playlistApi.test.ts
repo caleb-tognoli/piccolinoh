@@ -237,6 +237,26 @@ describe("adding from the site", () => {
     expect(calls).toEqual(["resolve https://video/abc"]);
   });
 
+  it("replays a track from the room's history next, or right now as one started line", async () => {
+    const lines: LastAction[] = [];
+    const stop = onAction((s, action, silent) => s === session && !silent && lines.push(action));
+    applyControl(session, { kind: "enqueue", tracks: [track("old"), track("mid")] });
+    applyControl(session, { kind: "skip" }); // old → history, mid plays
+    lines.length = 0;
+    const me = await join(alice);
+
+    expect((await me.ask({ kind: "enqueueVideo", videoId: "old", next: true })).ok).toBe(true);
+    expect(session.queue[0]).toEqual({ ...track("old"), addedBy: { userId: "u1", name: "Alice" } });
+
+    expect((await me.ask({ kind: "enqueueVideo", videoId: "old", next: false, now: true })).ok).toBe(true);
+    expect(session.current).toMatchObject({ videoId: "old", addedBy: { name: "Alice" } });
+    expect(session.current).not.toHaveProperty("end");
+    expect(session.history.at(-1)).toMatchObject({ videoId: "mid", end: { how: "skipped", by: "Alice" } });
+    expect(lines.map((l) => l.kind)).toEqual(["enqueue", "start"]);
+    expect(lines[1]).toEqual({ kind: "start", title: "title old", by: "Alice" });
+    stop();
+  });
+
   it("only names playlist links until they're added, to the queue or a playlist", async () => {
     const me = await join(alice);
     expect(await me.ask({ kind: "lookup", query: "https://list/1" })).toMatchObject({

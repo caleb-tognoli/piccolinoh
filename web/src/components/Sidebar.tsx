@@ -1,8 +1,7 @@
 import { cn } from "../ui/cn";
-import { History } from "./History";
 import { Queue } from "./Queue";
 
-/** Queue + history. Beside the player (below it in theater mode) on wide screens; under the room on phones. */
+/** The queue, with what already played above it. Beside the player (below it in theater mode) on wide screens; under the room on phones. */
 export function Sidebar({ theater }: { theater?: boolean }) {
   return (
     <aside
@@ -12,7 +11,6 @@ export function Sidebar({ theater }: { theater?: boolean }) {
       )}
     >
       <Queue />
-      <History />
     </aside>
   );
 }

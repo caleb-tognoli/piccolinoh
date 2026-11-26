@@ -10,6 +10,15 @@ export interface Track {
   fromPlaylist?: { id: number; name: string };
 }
 
+/** How a played track stopped. */
+export type PlayedEnd = { how: "finished" } | { how: "skipped"; by?: string } | { how: "autoSkipped" };
+
+/** A history entry: what played, when it stopped (server ms) and how. */
+export interface PlayedTrack extends Track {
+  endedAtMs?: number;
+  end?: PlayedEnd;
+}
+
 export interface CurrentTrack extends Track {
   startedAtServerMs: number;
   pausedAtPositionSec?: number;
@@ -32,7 +41,7 @@ export interface SerializedSession {
   epoch: number;
   current?: CurrentTrack;
   queue: Track[];
-  history: Track[];
+  history: PlayedTrack[];
   autoplay: boolean;
 }
 
@@ -59,7 +68,7 @@ export type PlaylistRequest =
   | { kind: "addToPlaylist"; playlistId: number; videoIds: string[] }
   | { kind: "playlistsWith"; videoId: string }
   | { kind: "lookup"; query: string }
-  | { kind: "enqueueVideo"; videoId: string; next: boolean }
+  | { kind: "enqueueVideo"; videoId: string; next: boolean; now?: boolean }
   | { kind: "addCollection"; query: string; next: boolean; shuffle?: boolean; playlistId: number | null };
 
 export interface PlaylistSummary {

@@ -100,7 +100,7 @@ describe("ensureChapters", () => {
     await settle();
     expect(session.current?.chapters).toBeDefined();
     applyControl(session, { kind: "skip" });
-    expect(session.history).toEqual([track("a", 300)]);
+    expect(session.history).toEqual([{ ...track("a", 300), endedAtMs: expect.any(Number), end: { how: "skipped" } }]);
   });
 });
 
