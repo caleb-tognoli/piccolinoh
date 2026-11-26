@@ -7,7 +7,7 @@ import { transaction } from "../db.js";
 import { logger } from "../logger.js";
 import { closePlays, currentPlayId, dropPlay, endUnclaimedPlays, openPlays, resumePlay } from "./plays.js";
 import { closePlaylists, forgetGuildPlaylists, openPlaylists } from "./playlists.js";
-import { createSession, onSessionChange, type Session } from "./session.js";
+import { createSession, onSessionChange, plainTrack, type Session } from "./session.js";
 import { derivePosition } from "./timeline.js";
 
 const sessionsById = new Map<string, Session>();
@@ -173,7 +173,7 @@ function save(sessions: Session[]): void {
 function toSaved(session: Session, nowMs: number): SavedState {
   const { epoch, autoplay, queue, history, current } = session;
   if (!current) return { epoch, autoplay, queue, history };
-  const { startedAtServerMs: _s, pausedAtPositionSec: _p, ...track } = current;
+  const track = plainTrack(current);
   const positionSec = Math.min(Math.max(0, derivePosition(session, nowMs)), current.durationSec);
   const playId = currentPlayId(session);
   return { epoch, autoplay, queue, history, current: { ...track, positionSec, ...(playId ? { playId } : {}) } };

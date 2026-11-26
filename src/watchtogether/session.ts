@@ -23,6 +23,20 @@ export interface Person {
 export interface CurrentTrack extends Track {
   startedAtServerMs: number;
   pausedAtPositionSec?: number;
+  /** The video's chapters, once looked up (chapters.ts); only the playing track has them. */
+  chapters?: Chapter[];
+}
+
+/** A YouTube chapter: where it starts and its title. */
+export interface Chapter {
+  title: string;
+  startSec: number;
+}
+
+/** The current track as a queue or history entry: no playback state or chapters. */
+export function plainTrack(current: CurrentTrack): Track {
+  const { startedAtServerMs: _s, pausedAtPositionSec: _p, chapters: _c, ...track } = current;
+  return track;
 }
 
 export interface Session {

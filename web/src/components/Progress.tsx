@@ -1,13 +1,16 @@
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { chapterIndexAt } from "../lib/chapters";
 import { formatSec } from "../lib/format";
 import { trackPosition } from "../net";
-import type { CurrentTrack } from "../protocol";
+import type { Chapter, CurrentTrack } from "../protocol";
 import { connected, sendControl, session, showRemaining, toggleRemaining } from "../store";
 import { cn } from "../ui/cn";
 
 const TICK_MS = 250;
 const KEY_STEP_SEC = 5;
 const PENDING_TIMEOUT_MS = 2000;
+/** Space left between chapter segments on the bar. */
+const CHAPTER_GAP_PX = 2;
 
 /** Re-renders every tick while the track plays, so positions read from it stay current. */
 function useTicker(active: boolean): void {
@@ -19,25 +22,45 @@ function useTicker(active: boolean): void {
   }, [active]);
 }
 
-/** "1:23 / 4:05", or "-2:42" left; clicking switches between the two for this browser. */
+/** The chapter playing at `sec`, when the track has chapters. */
+function chapterAt(track: CurrentTrack, sec: number): Chapter | undefined {
+  const chapters = track.chapters;
+  return chapters && chapters.length > 1 ? chapters[chapterIndexAt(chapters, sec)] : undefined;
+}
+
+/**
+ * "1:23 / 4:05", or "-2:42" left, plus the chapter playing; clicking switches
+ * between the two times for this browser.
+ */
 export function TimeReadout({ track }: { track: CurrentTrack }) {
   useTicker(track.pausedAtPositionSec == null);
   const duration = track.durationSec;
   const position = Math.max(0, Math.min(duration, trackPosition(track)));
   const remaining = showRemaining.value;
+  const chapter = chapterAt(track, position);
   return (
     <button
       type="button"
-      class="shrink-0 cursor-pointer rounded-md px-2 py-1 text-sm whitespace-nowrap text-muted tabular-nums transition-colors select-none hover:text-ink"
+      class="flex min-w-0 cursor-pointer items-center gap-1.5 rounded-md px-2 py-1 text-sm whitespace-nowrap text-muted transition-colors select-none hover:text-ink"
       title={remaining ? "Show elapsed time" : "Show time remaining"}
       onClick={toggleRemaining}
     >
-      {remaining ? `-${formatSec(duration - position)}` : `${formatSec(position)} / ${formatSec(duration)}`}
+      <span class="shrink-0 tabular-nums">
+        {remaining ? `-${formatSec(duration - position)}` : `${formatSec(position)} / ${formatSec(duration)}`}
+      </span>
+      {chapter && (
+        <span class="min-w-0 truncate" data-testid="current-chapter">
+          · {chapter.title}
+        </span>
+      )}
     </button>
   );
 }
 
-/** Shared timeline: click or drag to seek the room, arrow keys step 5 s. */
+/**
+ * Shared timeline: click or drag to seek the room, arrow keys step 5 s. A
+ * track with chapters shows them as segments, YouTube-style.
+ */
 export function Progress({ track }: { track: CurrentTrack }) {
   const barRef = useRef<HTMLDivElement>(null);
   const [dragSec, setDragSec] = useState<number | null>(null);
@@ -62,6 +85,26 @@ export function Progress({ track }: { track: CurrentTrack }) {
   const position = clamp(dragSec ?? pendingSec ?? trackPosition(track));
   const pct = duration > 0 ? (position / duration) * 100 : 0;
 
+  const chapters = track.chapters && track.chapters.length > 1 ? track.chapters : undefined;
+  const segments = chapters
+    ? chapters.map((c, i) => ({ start: c.startSec, end: chapters[i + 1]?.startSec ?? duration }))
+    : [{ start: 0, end: duration }];
+  const pointerSec = dragSec ?? hoverSec;
+  const pointerIndex = chapters && pointerSec != null ? chapterIndexAt(chapters, pointerSec) : -1;
+  const playingChapter = chapterAt(track, position);
+
+  // The tooltip stays inside the bar: its centre is kept half its width from either end.
+  const tipRef = useRef<HTMLDivElement>(null);
+  const [tipHalf, setTipHalf] = useState(0);
+  const tipTitle = chapters?.[pointerIndex]?.title;
+  useLayoutEffect(() => {
+    if (tipRef.current) setTipHalf(tipRef.current.offsetWidth / 2);
+  }, [tipTitle, pointerSec != null]);
+
+  const pctOf = (sec: number): number => (duration > 0 ? (sec / duration) * 100 : 0);
+  const fill = (sec: number, start: number, end: number): string =>
+    `${Math.max(0, Math.min(1, (sec - start) / (end - start))) * 100}%`;
+
   const secAt = (clientX: number): number => {
     const rect = barRef.current!.getBoundingClientRect();
     return clamp(((clientX - rect.left) / rect.width) * duration);
@@ -82,7 +125,7 @@ export function Progress({ track }: { track: CurrentTrack }) {
         aria-valuemin={0}
         aria-valuemax={Math.floor(duration)}
         aria-valuenow={Math.floor(position)}
-        aria-valuetext={`${formatSec(position)} of ${formatSec(duration)}`}
+        aria-valuetext={`${formatSec(position)} of ${formatSec(duration)}${playingChapter ? `, ${playingChapter.title}` : ""}`}
         class={cn(
           "group relative flex h-6 touch-none items-center select-none focus-visible:outline-none",
           enabled ? "cursor-pointer" : "cursor-not-allowed",
@@ -106,7 +149,8 @@ export function Progress({ track }: { track: CurrentTrack }) {
         onPointerCancel={() => setDragSec(null)}
         onPointerLeave={() => setHoverSec(null)}
         onKeyDown={(e) => {
-          if (!enabled) return;
+          // Ctrl+arrows jump chapters (Shortcuts.tsx).
+          if (!enabled || e.ctrlKey || e.metaKey || e.altKey) return;
           const step = { ArrowLeft: -KEY_STEP_SEC, ArrowDown: -KEY_STEP_SEC, ArrowRight: KEY_STEP_SEC, ArrowUp: KEY_STEP_SEC }[e.key];
           if (step != null) seek(clamp(position + step));
           else if (e.key === "Home") seek(0);
@@ -114,11 +158,26 @@ export function Progress({ track }: { track: CurrentTrack }) {
           e.preventDefault();
         }}
       >
-        <div class="relative h-1 w-full overflow-hidden rounded-full bg-raised transition-[height] group-hover:h-1.5">
-          {hoverSec != null && dragSec == null && (
-            <div class="absolute inset-y-0 left-0 bg-ink/15" style={{ width: `${(hoverSec / duration) * 100}%` }} />
-          )}
-          <div class="absolute inset-y-0 left-0 rounded-full bg-accent" style={{ width: `${pct}%` }} />
+        <div class="relative h-2 w-full">
+          {segments.map(({ start, end }, i) => (
+            <div
+              key={start}
+              data-testid="progress-segment"
+              class={cn(
+                "absolute top-1/2 -translate-y-1/2 overflow-hidden rounded-full bg-raised transition-[height]",
+                i === pointerIndex ? "h-2" : "h-1 group-hover:h-1.5",
+              )}
+              style={{
+                left: `${pctOf(start)}%`,
+                width: i < segments.length - 1 ? `calc(${pctOf(end - start)}% - ${CHAPTER_GAP_PX}px)` : `${pctOf(end - start)}%`,
+              }}
+            >
+              {hoverSec != null && dragSec == null && (
+                <div class="absolute inset-y-0 left-0 bg-ink/15" style={{ width: fill(hoverSec, start, end) }} />
+              )}
+              <div class="absolute inset-y-0 left-0 rounded-full bg-accent" style={{ width: fill(position, start, end) }} />
+            </div>
+          ))}
         </div>
         <div
           class={cn(
@@ -127,12 +186,14 @@ export function Progress({ track }: { track: CurrentTrack }) {
           )}
           style={{ left: `${pct}%` }}
         />
-        {(dragSec ?? hoverSec) != null && (
+        {pointerSec != null && (
           <div
-            class="pointer-events-none absolute bottom-full mb-1 -translate-x-1/2 rounded-md bg-raised px-1.5 py-0.5 text-xs tabular-nums shadow-lg shadow-black/40 ring-1 ring-line"
-            style={{ left: `${((dragSec ?? hoverSec)! / duration) * 100}%` }}
+            ref={tipRef}
+            class="pointer-events-none absolute bottom-full mb-1 flex max-w-[min(16rem,100%)] -translate-x-1/2 flex-col items-center rounded-md bg-raised px-1.5 py-0.5 text-xs shadow-lg shadow-black/40 ring-1 ring-line"
+            style={{ left: `clamp(${tipHalf}px, ${pctOf(pointerSec)}%, calc(100% - ${tipHalf}px))` }}
           >
-            {formatSec((dragSec ?? hoverSec)!)}
+            {tipTitle && <span class="max-w-full truncate font-medium">{tipTitle}</span>}
+            <span class="tabular-nums">{formatSec(pointerSec)}</span>
           </div>
         )}
       </div>

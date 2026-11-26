@@ -100,6 +100,20 @@ describe("persistence", () => {
     expect(after.advanceTimer).toBeUndefined();
   });
 
+  it("doesn't save chapters", () => {
+    vi.useFakeTimers();
+    const session = getOrCreateSessionForGuild("g1");
+    applyControl(session, { kind: "enqueue", tracks: [track("a", 100)] });
+    session.current!.chapters = [
+      { title: "One", startSec: 0 },
+      { title: "Two", startSec: 50 },
+    ];
+    vi.advanceTimersByTime(SAVE_DELAY_MS);
+    expect(JSON.stringify(savedState(session.id))).not.toContain("chapters");
+    restart();
+    expect(getOrCreateSessionForGuild("g1").current?.chapters).toBeUndefined();
+  });
+
   it("writes changes shortly after they happen, once per burst", () => {
     vi.useFakeTimers();
     const session = getOrCreateSessionForGuild("g1");

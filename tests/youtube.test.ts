@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { baseTitle, parsePlays, parseVideoCount } from "../src/bot/youtube.js";
+import { baseTitle, cleanChapters, parsePlays, parseVideoCount } from "../src/bot/youtube.js";
 
 describe("parsePlays", () => {
   it("reads YouTube Music play counts", () => {
@@ -35,5 +35,39 @@ describe("parseVideoCount", () => {
     expect(parseVideoCount("1 video")).toBe(1);
     expect(parseVideoCount(undefined)).toBeUndefined();
     expect(parseVideoCount("No videos")).toBeUndefined();
+  });
+});
+
+describe("cleanChapters", () => {
+  it("orders chapters, trims titles and starts the first at 0", () => {
+    expect(
+      cleanChapters(
+        [
+          { title: " Two ", startMs: 60_000 },
+          { title: "One", startMs: 1_500 },
+          { title: "Three", startMs: 120_000 },
+        ],
+        300,
+      ),
+    ).toEqual([
+      { title: "One", startSec: 0 },
+      { title: "Two", startSec: 60 },
+      { title: "Three", startSec: 120 },
+    ]);
+  });
+
+  it("drops duplicates and chapters past the end", () => {
+    const raw = [
+      { title: "One", startMs: 0 },
+      { title: "One again", startMs: 0 },
+      { title: "Two", startMs: 60_000 },
+      { title: "Late", startMs: 400_000 },
+    ];
+    expect(cleanChapters(raw, 300).map((c) => c.title)).toEqual(["One", "Two"]);
+  });
+
+  it("counts fewer than two chapters as none", () => {
+    expect(cleanChapters([{ title: "Only", startMs: 0 }], 300)).toEqual([]);
+    expect(cleanChapters([], 300)).toEqual([]);
   });
 });

@@ -1,6 +1,7 @@
 import { Keyboard, X } from "lucide-preact";
 import type { RefObject } from "preact";
 import { useCallback, useEffect, useRef } from "preact/hooks";
+import { chapterJump } from "../lib/chapters";
 import { formatSec } from "../lib/format";
 import { trackPosition } from "../net";
 import type { ControlAction } from "../protocol";
@@ -21,6 +22,7 @@ const SHORTCUTS: [keys: string[], label: string][] = [
   [["Space", "K"], "Play / pause"],
   [["←", "→"], "Back / forward 5 s"],
   [["J", "L"], "Back / forward 10 s"],
+  [["Ctrl+←", "Ctrl+→"], "Previous / next chapter"],
   [["N"], "Skip to the next video"],
   [["M"], "Mute / unmute (just you)"],
   [["F"], "Full screen (just you)"],
@@ -39,11 +41,28 @@ function targetHandlesKey(e: KeyboardEvent): boolean {
   return e.key === " " && (el.tagName === "BUTTON" || el.getAttribute("role") === "slider");
 }
 
+/** Ctrl+← / Ctrl+→: seeks the room to a chapter of the playing video, when it has them. */
+function chapterKey(e: KeyboardEvent): void {
+  const dir = { ArrowLeft: -1, ArrowRight: 1 }[e.key] as 1 | -1 | undefined;
+  const current = session.value?.current;
+  if (!dir || e.shiftKey || !current?.chapters || current.chapters.length < 2 || !connected.value) return;
+  const jump = chapterJump(current.chapters, trackPosition(current), dir);
+  if (!jump) return;
+  e.preventDefault();
+  sendControl({ kind: "seek", toSec: jump.sec });
+  showToast(`Jumped to “${current.chapters[jump.index]!.title}”`, { durationMs: FEEDBACK_TOAST_MS });
+}
+
 /** YouTube-style shortcuts for the shared player; `onHelp` opens the cheat sheet. */
 export function useKeyboardShortcuts(onHelp: () => void): void {
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent): void => {
-      if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || targetHandlesKey(e)) return;
+      if (e.defaultPrevented || targetHandlesKey(e)) return;
+      if (e.ctrlKey && !e.metaKey && !e.altKey) {
+        chapterKey(e);
+        return;
+      }
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
       if (e.key === "?") {
         e.preventDefault();
         onHelp();
@@ -114,7 +133,7 @@ export function ShortcutsHelp({ dialogRef }: { dialogRef: RefObject<HTMLDialogEl
         <dl class="flex flex-col gap-2.5 text-sm">
           {SHORTCUTS.map(([keys, label]) => (
             <div key={label} class="flex items-center gap-3">
-              <dt class="flex w-24 shrink-0 gap-1">
+              <dt class="flex w-32 shrink-0 gap-1">
                 {keys.map((k) => (
                   <kbd
                     key={k}

@@ -1,4 +1,4 @@
-import { emitAction, emitTrackChange, notifySessionChange, type Session, type TrackEnd } from "./session.js";
+import { emitAction, emitTrackChange, notifySessionChange, plainTrack, type Session, type TrackEnd } from "./session.js";
 
 /** Recently played tracks kept per session; the whole session is broadcast on every change. */
 export const HISTORY_CAP = 200;
@@ -16,7 +16,7 @@ export function derivePosition(session: Session, serverNowMs = Date.now()): numb
 export function advance(session: Session, startNext = true, end: TrackEnd = { how: "skipped" }): void {
   const ended = session.current;
   if (ended) {
-    const { startedAtServerMs: _s, pausedAtPositionSec: _p, startSec: _o, ...track } = ended;
+    const { startSec: _o, ...track } = plainTrack(ended);
     session.history.push(track);
     if (session.history.length > HISTORY_CAP) session.history.splice(0, session.history.length - HISTORY_CAP);
   }

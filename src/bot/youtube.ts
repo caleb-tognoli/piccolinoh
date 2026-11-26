@@ -2,7 +2,7 @@
 // Metadata only: we never fetch streams, so the JS player isn't loaded.
 import { Innertube, YTNodes, type Helpers } from "youtubei.js";
 import { logger } from "../logger.js";
-import type { Track } from "../watchtogether/session.js";
+import type { Chapter, Track } from "../watchtogether/session.js";
 
 /** YouTube's own playlist limit; stops a continuation loop, never a real playlist. */
 const PLAYLIST_MAX = 5000;
@@ -204,6 +204,39 @@ export function getVideo(videoId: string): Promise<{ track: Track | null; embedd
       track: is_live ? null : track(videoId, title ?? "", author ?? "", duration ?? 0),
       embeddable: ok ? info.playability_status!.embeddable : null,
     };
+  });
+}
+
+/** A chapter marker as YouTube sends it on the watch page's player bar. */
+export interface RawChapter {
+  title: string;
+  startMs: number;
+}
+
+/**
+ * Chapters in play order, from 0, inside the video. Fewer than two (YouTube
+ * needs three to show any) means none.
+ */
+export function cleanChapters(raw: RawChapter[], durationSec: number): Chapter[] {
+  const seen = new Set<number>();
+  const chapters = raw
+    .map((c) => ({ title: c.title.trim(), startSec: Math.max(0, c.startMs / 1000) }))
+    .filter((c) => c.startSec < durationSec && !seen.has(c.startSec) && seen.add(c.startSec))
+    .sort((a, b) => a.startSec - b.startSec);
+  if (chapters.length < 2) return [];
+  chapters[0]!.startSec = 0;
+  return chapters;
+}
+
+/** A video's chapters (from its description or YouTube's own), [] when it has none. */
+export function getChapters(videoId: string): Promise<Chapter[]> {
+  return withClient(async (yt) => {
+    const info = await yt.getInfo(videoId);
+    const markers = info.player_overlays?.decorated_player_bar?.player_bar?.markers_map ?? [];
+    const raw = markers.flatMap((m) =>
+      (m.value.chapters ?? []).map((c) => ({ title: c.title.toString(), startMs: c.time_range_start_millis })),
+    );
+    return cleanChapters(raw, info.basic_info.duration ?? 0);
   });
 }
 

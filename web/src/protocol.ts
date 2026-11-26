@@ -13,6 +13,13 @@ export interface Track {
 export interface CurrentTrack extends Track {
   startedAtServerMs: number;
   pausedAtPositionSec?: number;
+  /** At least two, the first at 0; absent until looked up, or when the video has none. */
+  chapters?: Chapter[];
+}
+
+export interface Chapter {
+  title: string;
+  startSec: number;
 }
 
 export interface SerializedSession {

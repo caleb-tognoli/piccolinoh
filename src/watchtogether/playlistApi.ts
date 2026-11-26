@@ -30,7 +30,7 @@ import {
   shuffled,
 } from "./playlists.js";
 import type { PlaylistRequest } from "./protocol.js";
-import { emitAction, type Session, type Track } from "./session.js";
+import { emitAction, plainTrack, type Session, type Track } from "./session.js";
 
 /** Who sent a request, from their socket. */
 export interface Caller {
@@ -87,10 +87,7 @@ async function known(caller: Caller, ids: string[]): Promise<{ tracks: Track[]; 
   const { current, queue, history } = caller.session;
   const room = new Map<string, Track>();
   for (const t of [...history, ...queue]) room.set(t.videoId, t);
-  if (current) {
-    const { startedAtServerMs: _s, pausedAtPositionSec: _p, ...track } = current;
-    room.set(track.videoId, track);
-  }
+  if (current) room.set(current.videoId, plainTrack(current));
   const found = await Promise.all(
     ids.map(async (id) => {
       const inRoom = room.get(id);

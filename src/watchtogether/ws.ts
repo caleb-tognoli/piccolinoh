@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { WebSocket } from "ws";
 import { type JoinIdentity, signJoinToken, verifyJoinToken } from "../joinToken.js";
 import { logger } from "../logger.js";
+import { ensureChapters } from "./chapters.js";
 import { applyControl, handlePlaybackError, setAutoplay } from "./control.js";
 import { handlePlaylistRequest, playlistDetail, playlistSummaries, type Reply } from "./playlistApi.js";
 import { getPlaylist, onPlaylistChange, playlistsOpen } from "./playlists.js";
@@ -117,6 +118,8 @@ export function attachSocket(ws: WebSocket): void {
       // canEdit: playlists (and adding tracks) need a Discord id.
       send(ws, { type: "welcome", clientId: id, canEdit: Boolean(who?.userId), ...(fresh ? { joinToken: fresh() } : {}) });
       if (fresh) refreshTimer = setInterval(() => send(ws, { type: "joinToken", joinToken: fresh() }), TOKEN_REFRESH_MS);
+      // A room restored after a restart has no chapters yet; known ones go in this state.
+      ensureChapters(session);
       send(ws, stateMessage(session));
       send(ws, playlistsMessage(session));
       broadcastPresence(session);
