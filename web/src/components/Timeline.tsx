@@ -3,7 +3,7 @@
 import { Pause, Play, Plus, RotateCcw, SkipForward } from "lucide-preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { formatSec } from "../lib/format";
-import { serverNow } from "../net";
+import { serverNow, trackPosition } from "../net";
 import { act, canEdit } from "../playlists";
 import type { CurrentTrack, PlayedTrack } from "../protocol";
 import { connected, showToast } from "../store";
@@ -11,8 +11,8 @@ import { Button } from "../ui/Button";
 import { cn } from "../ui/cn";
 import { Menu, MENU_ITEM } from "../ui/Menu";
 import { ROW_ACTIONS } from "../ui/rowActions";
-import { AddToPlaylist } from "./AddToPlaylist";
 import { Thumbnail } from "./Thumbnail";
+import { TrackMenu } from "./TrackMenu";
 
 const MINUTE_MS = 60_000;
 
@@ -111,7 +111,7 @@ export function PlayedRow({ track, nowMs }: { track: PlayedTrack; nowMs: number 
   const when = track.endedAtMs != null ? playedAgo(track.endedAtMs, nowMs) : undefined;
   const story = [ended, when].filter(Boolean).join(" · ");
   return (
-    <li class="group relative flex items-center gap-1 rounded-lg py-2 pr-2 pl-0.5 hover:bg-raised">
+    <li data-track-row class="group relative flex items-center gap-1 rounded-lg py-2 pr-2 pl-0.5 hover:bg-raised">
       {/* Lines the thumbnails up with the queue's, which have a drag handle here. */}
       <span class="w-5 shrink-0" aria-hidden />
       <div class="relative shrink-0 opacity-60 transition-opacity group-hover:opacity-100">
@@ -134,7 +134,7 @@ export function PlayedRow({ track, nowMs }: { track: PlayedTrack; nowMs: number 
       </div>
       <div class={ROW_ACTIONS}>
         <ReplayButton track={track} />
-        <AddToPlaylist videoIds={[track.videoId]} />
+        <TrackMenu track={{ ...track, atSec: () => track.startSec }} />
       </div>
     </li>
   );
@@ -162,6 +162,7 @@ export function NowRow({ track, rowRef }: { track: CurrentTrack; rowRef?: { curr
   return (
     <li
       ref={rowRef}
+      data-track-row
       class={cn(
         "group relative flex items-center gap-1 rounded-lg bg-accent/10 py-2 pr-2 pl-0.5",
         "[--row-bg:color-mix(in_oklab,var(--color-accent)_10%,var(--color-surface))]",
@@ -190,7 +191,7 @@ export function NowRow({ track, rowRef }: { track: CurrentTrack; rowRef?: { curr
       </div>
       <div class={ROW_ACTIONS}>
         <ReplayButton track={track} playing />
-        <AddToPlaylist videoIds={[track.videoId]} />
+        <TrackMenu track={{ ...track, atSec: () => trackPosition(track) }} />
       </div>
     </li>
   );

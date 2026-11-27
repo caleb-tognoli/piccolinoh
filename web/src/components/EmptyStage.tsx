@@ -1,6 +1,8 @@
-import { Play } from "lucide-preact";
-import { connected, sendControl, session } from "../store";
+import { Play, Search } from "lucide-preact";
+import { canEdit } from "../playlists";
+import { connected, fullscreen, sendControl, session } from "../store";
 import { Button } from "../ui/Button";
+import { focusQueueAddBox } from "./AddBox";
 
 /** Covers the player when nothing is playing: how to start, or how to resume a stopped queue. */
 export function EmptyStage() {
@@ -27,14 +29,42 @@ export function EmptyStage() {
           </Button>
         </>
       ) : (
+        <NothingYet />
+      )}
+    </div>
+  );
+}
+
+const CODE = "rounded bg-raised px-1.5 py-0.5 text-ink";
+
+/** An empty room: named browsers are sent to the Add box; guests to Discord or their /join link. */
+function NothingYet() {
+  if (canEdit.value) {
+    return (
+      <>
         <div>
           <h1 class="font-semibold sm:text-lg">Nothing playing yet</h1>
           <p class="mt-1 text-xs text-muted sm:text-sm">
-            In Discord, type <code class="rounded bg-raised px-1.5 py-0.5 text-ink">/play</code> with a song name or a
-            YouTube link. Everyone here will watch it in sync.
+            Search or paste a YouTube link in the Add box, or type <code class={CODE}>/play</code> in Discord. Everyone
+            here will watch it in sync.
           </p>
         </div>
-      )}
+        {/* Fullscreen shows only the stage, so there's no Add box to go to. */}
+        {!fullscreen.value && (
+          <Button variant="primary" disabled={!connected.value} onClick={focusQueueAddBox}>
+            <Search class="size-4" /> Find something to play
+          </Button>
+        )}
+      </>
+    );
+  }
+  return (
+    <div>
+      <h1 class="font-semibold sm:text-lg">Nothing playing yet</h1>
+      <p class="mt-1 text-xs text-muted sm:text-sm">
+        In Discord, type <code class={CODE}>/play</code> with a song name or a YouTube link, or open your{" "}
+        <code class={CODE}>/join</code> link to add from here. Everyone here will watch it in sync.
+      </p>
     </div>
   );
 }

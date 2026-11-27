@@ -10,8 +10,8 @@ is the remote control: it finds videos and manages the queue.
 ## How it fits together
 
 ```
-Discord ──slash commands──▶ bot ──applyControl──▶ session (per guild) ──WebSocket──▶ browsers
-                             │                                                       (YouTube player)
+Discord ──slash commands──▶ bot ──applyControl──▶ session (per channel) ──WebSocket──▶ browsers
+                             │                                                         (YouTube player)
                              └──▶ YouTube (youtubei.js) / Spotify API (finding videos)
 ```
 
@@ -28,14 +28,26 @@ Everything runs in one Node process (`src/main.ts`).
 - `web/` — the site (Vite + Preact).
 - `tests/` — Vitest suites.
 
-Each server has one room, kept in a SQLite file (`src/db.ts`,
-`src/watchtogether/store.ts`, Node's built-in `node:sqlite`) at
-`$DATA_DIR/piccolinoh.db`. A room's id never changes, so `/join` links keep
-working across restarts, and its queue, history and autoplay setting come back
-with it; whatever was playing comes back paused where it was. Changes are
-written about a second after they happen and everything is saved on shutdown.
-Removing the bot from a server deletes that server's room, its play log and
-its playlists.
+Each text channel (or thread) the bot is used in has its own room, with its
+own queue, player message and action log, so groups in one server can watch
+different things; playlists and stats are shared by the whole server. Rooms
+are kept in a SQLite file (`src/db.ts`, `src/watchtogether/store.ts`, Node's
+built-in `node:sqlite`) at `$DATA_DIR/piccolinoh.db`. A room's id never
+changes, so `/join` links keep working across restarts, and its queue, history
+and autoplay setting come back with it; whatever was playing comes back paused
+where it was. Changes are written about a second after they happen and
+everything is saved on shutdown.
+
+Renaming a channel renames its room (the site shows `#channel` in its header
+and tab title). Deleting a channel or thread closes its room; its plays stay in
+the server's stats. Removing the bot from a server deletes all of that
+server's rooms, its play log and its playlists.
+
+A room nobody is watching pauses itself: once a track has played for 5 s with
+no browser on the site, it's paused (`-# paused · nobody's watching`), and it
+resumes when someone opens the site again, unless someone touched playback in
+the meantime (`src/watchtogether/idle.ts`). So the queue isn't used up while
+nobody watches.
 
 The same file keeps a **play log** for stats (`src/watchtogether/plays.ts`):
 one row per track that played in a room, with who added it, how long it
@@ -126,7 +138,7 @@ characters), and autocomplete in every subcommand.
   track removed in `/playlist show` can be put back for 30 s.
 - The site has all of it too (see below).
 
-The bot keeps one **player** message per server, always at the bottom of its
+The bot keeps one **player** message per room, always at the bottom of its
 channel: what's playing (who added it on a small line under the artist), its
 length with a live "ends in 2 minutes" countdown (a still progress bar while
 paused), and Pause/Resume, Skip and Join buttons. Above it runs the **action
@@ -135,9 +147,9 @@ log**, one small line per thing that happened:
 - a command's reply is its line (`-# Queued **Song** (#3)`, under Discord's
   "Caleb used /play"); errors are only shown to whoever ran it;
 - button clicks and site actions post `-# Caleb skipped **Song**`, and quick
-  repeats by the same person edit that line instead of adding one
-  (`-# Caleb queued **A**, **B**`). Ordinary track changes only update the
-  player.
+  repeats by the same person merge into that line instead of adding one
+  (`-# Caleb queued **A**, **B**`; re-posted, never edited). Ordinary track
+  changes only update the player.
 
 The player is never edited: whenever what it shows changes, it's re-posted
 at the bottom and the old one deleted, so Discord doesn't mark it "(edited)".
@@ -173,9 +185,15 @@ is sent playlist changes as they happen, wherever they were made.
 - **Queue button** wherever something can be added: "+ Queue" with an arrow for
   Next and (for playlists and albums) Shuffled; "+ Add" in a playlist. Row
   actions in the queue and playlists show on hover (always on touch screens).
-- **Save to playlist** on what's playing, each queue item, the whole queue and
-  recently played: a picker with recently used playlists first, ticks on
-  those already holding the video, and "New playlist…".
+- **⋯ More** on what's playing, each queue item, recently played and playlist
+  tracks (and on right-clicking them): **Save to playlist**, **Open on
+  YouTube** and **Copy link** (what's playing opens and copies at the current
+  time). Save to playlist, also on the whole queue and on search results, is a
+  picker with recently used playlists first, ticks on those already holding the
+  video, and "New playlist…". Guests get Open and Copy only.
+- **Start estimates** on each queued track ("in 14 min"), as in `/queue`; left
+  out while paused or with autoplay off.
+- An empty room's stage points named people to the Add box.
 
 ## Setup
 
@@ -187,7 +205,7 @@ cp .env.example .env   # fill DISCORD_TOKEN, JOIN_TOKEN_SECRET
 ```
 
 Slash commands are registered globally, so the bot works in every server it's
-invited to, each with its own room. Set `DISCORD_GUILD_ID` to register them in
+invited to, with a room per text channel. Set `DISCORD_GUILD_ID` to register them in
 one server only, where changes show up instantly instead of after up to an
 hour. Switching back to global removes those server-only commands.
 

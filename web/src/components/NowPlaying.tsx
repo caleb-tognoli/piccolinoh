@@ -1,8 +1,9 @@
+import { trackPosition } from "../net";
 import { session } from "../store";
 import { cn } from "../ui/cn";
-import { AddToPlaylist } from "./AddToPlaylist";
 import { AutoplayStatus, FullscreenToggle, TheaterToggle, Transport, VolumeControl } from "./Controls";
 import { Progress, TimeReadout } from "./Progress";
+import { TrackMenu } from "./TrackMenu";
 
 /**
  * Title, timeline and controls for the current video, laid out like YouTube's player bar:
@@ -16,7 +17,10 @@ export function NowPlaying({ overlay = false }: { overlay?: boolean }) {
   // The card under the player stays in the page while fullscreen draws its copy; one heading is enough.
   const Title = overlay ? "p" : "h1";
   return (
-    <section class={cn("flex flex-col gap-3", !overlay && "rounded-xl border border-line bg-surface p-4")}>
+    <section
+      data-track-row={overlay ? undefined : true}
+      class={cn("flex flex-col gap-3", !overlay && "rounded-xl border border-line bg-surface p-4")}
+    >
       <div class="min-w-0">
         <Title class="line-clamp-2 text-lg leading-snug font-semibold text-balance" title={current.title}>
           {current.title}
@@ -39,8 +43,8 @@ export function NowPlaying({ overlay = false }: { overlay?: boolean }) {
           <VolumeControl />
           <TimeReadout track={current} />
           <div class="ml-auto flex items-center justify-end gap-1">
-            {/* Its menu opens on the page, which fullscreen hides. */}
-            {!overlay && <AddToPlaylist videoIds={[current.videoId]} size="sm" />}
+            {/* Its menus open on the page, which fullscreen hides. */}
+            {!overlay && <TrackMenu track={{ ...current, atSec: () => trackPosition(current) }} size="sm" />}
             {/* Wrapped: the button's own display class would win over `hidden`. Theater mode is a wide-window layout. */}
             {!overlay && (
               <span class="hidden lg:contents">

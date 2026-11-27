@@ -95,13 +95,14 @@ export function AddToPlaylist({
         <ListPlus class={look === "secondary" && size === "xs" ? "size-3.5" : "size-4"} />
       </Button>
       {open && button.current && (
-        <Picker anchor={button.current} videoIds={videoIds} onClose={() => setOpen(false)} />
+        <PlaylistPicker anchor={button.current} videoIds={videoIds} onClose={() => setOpen(false)} />
       )}
     </>
   );
 }
 
-function Picker({ anchor, videoIds, onClose }: { anchor: HTMLElement; videoIds: string[]; onClose: () => void }) {
+/** The playlist menu itself, under `anchor`; AddToPlaylist and the track menu open it. */
+export function PlaylistPicker({ anchor, videoIds, onClose }: { anchor: HTMLElement; videoIds: string[]; onClose: () => void }) {
   const menu = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState<{ left: number; top?: number; bottom?: number }>({ left: 0, top: 0 });
   const [holding, setHolding] = useState<Set<number> | null>(null);

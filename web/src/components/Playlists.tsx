@@ -12,6 +12,7 @@ import { ROW_ACTIONS } from "../ui/rowActions";
 import { AddBox } from "./AddBox";
 import { createPlaylist, noteRecentPlaylist } from "./AddToPlaylist";
 import { QueueButton } from "./QueueButton";
+import { TrackMenu } from "./TrackMenu";
 import { Thumbnail } from "./Thumbnail";
 
 const UNDO_TOAST_MS = 6000;
@@ -404,6 +405,7 @@ function Tracks({ playlist, editable }: { playlist: PlaylistDetail; editable: bo
           return (
             <li
               key={track.videoId}
+              data-track-row
               class={cn(
                 "group relative flex items-center gap-1 rounded-lg py-1.5 pr-1 pl-0.5",
                 dragging ? "z-10 bg-raised shadow-lg ring-1 shadow-black/40 ring-line" : "hover:bg-raised",
@@ -455,8 +457,8 @@ function Tracks({ playlist, editable }: { playlist: PlaylistDetail; editable: bo
                   {track.author} · <span class="tabular-nums">{formatSec(track.durationSec)}</span>
                 </p>
               </div>
-              {editable && (
-                <div class={cn(ROW_ACTIONS, "gap-0.5")}>
+              <div class={cn(ROW_ACTIONS, "gap-0.5")}>
+                {editable && (
                   <QueueButton
                     title={`Queue ${track.title}`}
                     disabled={drag != null}
@@ -467,19 +469,20 @@ function Tracks({ playlist, editable }: { playlist: PlaylistDetail; editable: bo
                       )
                     }
                   />
-                  <Button
-                    variant="ghost"
-                    size="xs"
-                    icon
-                    aria-label={`Remove ${track.title} from the playlist`}
-                    title="Remove"
-                    disabled={!connected.value || drag != null}
-                    onClick={() => removeTrack(playlist.id, index, track.videoId, track.title)}
-                  >
-                    <X class="size-4" />
-                  </Button>
-                </div>
-              )}
+                )}
+                <TrackMenu
+                  track={track}
+                  remove={
+                    editable
+                      ? {
+                          label: "Remove from playlist",
+                          disabled: !connected.value || drag != null,
+                          run: () => removeTrack(playlist.id, index, track.videoId, track.title),
+                        }
+                      : undefined
+                  }
+                />
+              </div>
             </li>
           );
         })}

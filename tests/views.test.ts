@@ -154,6 +154,13 @@ group("queueEtas", () => {
     expect(queueEtas(s, 22_000)).toEqual([200, 210]);
   });
 
+  it("counts a track queued from a timestamp from there", () => {
+    const s = playing("a", "b", "c");
+    s.current!.startedAtServerMs = 0;
+    s.queue[0]!.startSec = 4;
+    expect(queueEtas(s, 22_000)).toEqual([200, 206, 216]);
+  });
+
   it("is unknown while paused or with autoplay off", () => {
     const s = playing("a");
     s.autoplay = false;

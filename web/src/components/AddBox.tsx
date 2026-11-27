@@ -28,6 +28,17 @@ const RESULT_ACTIONS = cn(
 
 const isLink =(text: string) => /^(https?:\/\/|spotify:)/i.test(text.trim());
 
+/** The queue's Add box input, so other parts of the page can send people to it. */
+const QUEUE_INPUT_ID = "queue-add-box";
+
+/** Scrolls the queue's Add box into view and puts the cursor in it. */
+export function focusQueueAddBox(): void {
+  const el = document.getElementById(QUEUE_INPUT_ID);
+  if (!(el instanceof HTMLInputElement)) return;
+  el.scrollIntoView({ block: "center", behavior: "smooth" });
+  el.focus({ preventScroll: true });
+}
+
 type Results =
   | { kind: "videos"; tracks: Track[] }
   | { kind: "collection"; label: string; query: string };
@@ -173,6 +184,7 @@ export function AddBox({ target }: { target: Target }) {
         <Search class="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted" />
         <input
           ref={input}
+          id={target.kind === "queue" ? QUEUE_INPUT_ID : undefined}
           type="text"
           value={text}
           placeholder={target.kind === "playlist" ? "Add a song: search or paste a link" : "Search or paste a YouTube or Spotify link"}

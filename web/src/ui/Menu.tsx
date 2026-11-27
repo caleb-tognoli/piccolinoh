@@ -8,16 +8,18 @@ export const MENU_ITEM =
 
 /**
  * A small menu under `anchor` (above it when there's no room below), right
- * edges lined up. Outside clicks, Escape, scrolling and resizing close it; the
- * first item takes focus.
+ * edges lined up; or, given `at` (a right-click), at that point. Outside
+ * clicks, Escape, scrolling and resizing close it; the first item takes focus.
  */
 export function Menu({
   anchor,
+  at,
   onClose,
   widthPx = 160,
   children,
 }: {
   anchor: HTMLElement;
+  at?: { x: number; y: number };
   onClose: () => void;
   widthPx?: number;
   children: ComponentChildren;
@@ -27,11 +29,12 @@ export function Menu({
 
   useLayoutEffect(() => {
     const r = anchor.getBoundingClientRect();
-    const left = Math.max(8, Math.min(window.innerWidth - widthPx - 8, r.right - widthPx));
-    const below = window.innerHeight - r.bottom;
-    setPos(below < 150 && r.top > below ? { left, bottom: window.innerHeight - r.top + 4 } : { left, top: r.bottom + 4 });
-    menu.current?.querySelector<HTMLButtonElement>("button")?.focus();
-  }, [anchor, widthPx]);
+    const box = at ? { left: at.x + widthPx, top: at.y, bottom: at.y } : { left: r.right, top: r.top, bottom: r.bottom };
+    const left = Math.max(8, Math.min(window.innerWidth - widthPx - 8, box.left - widthPx));
+    const below = window.innerHeight - box.bottom;
+    setPos(below < 150 && box.top > below ? { left, bottom: window.innerHeight - box.top + 4 } : { left, top: box.bottom + 4 });
+    menu.current?.querySelector<HTMLElement>("[role=menuitem]")?.focus();
+  }, [anchor, at?.x, at?.y, widthPx]);
 
   useEffect(() => {
     const onDown = (e: PointerEvent) => {

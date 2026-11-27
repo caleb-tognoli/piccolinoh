@@ -1,6 +1,7 @@
 import { ArrowDown, ArrowUp, GripVertical, ListMusic, X } from "lucide-preact";
 import { useRef, useState } from "preact/hooks";
 import { useFollow } from "../lib/follow";
+import { queueStarts, startsIn } from "../lib/eta";
 import { formatSec } from "../lib/format";
 import { shiftFor, useListDrag } from "../lib/listDrag";
 import type { Track } from "../protocol";
@@ -13,6 +14,7 @@ import { ROW_ACTIONS } from "../ui/rowActions";
 import { AddBox } from "./AddBox";
 import { AddToPlaylist } from "./AddToPlaylist";
 import { Thumbnail } from "./Thumbnail";
+import { TrackMenu } from "./TrackMenu";
 import { NowRow, PlayedRow, useMinuteClock } from "./Timeline";
 
 const UNDO_TOAST_MS = 6000;
@@ -22,6 +24,11 @@ export const QUEUE_WINDOW = 200;
 const PLAYED_WINDOW = 50;
 /** How much of the last played row shows above the playing one, hinting there's history to scroll to. */
 const PEEK_PX = 36;
+
+/** "21:40": the local time `sec` seconds from now. */
+function clockAt(sec: number): string {
+  return new Date(Date.now() + sec * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+}
 
 function removeTrack(index: number, title: string, videoId: string): void {
   sendControl({ kind: "remove", index });
@@ -65,6 +72,7 @@ export function Queue() {
   const played = showEarlier ? history : history.slice(-PLAYED_WINDOW);
   const earlier = history.length - played.length;
   const nowMs = useMinuteClock();
+  const starts = s ? queueStarts(s, nowMs) : undefined;
 
   const hasList = history.length > 0 || current != null || queue.length > 0;
   const { away, jump, scrollerProps } = useFollow({
@@ -140,9 +148,12 @@ export function Queue() {
                 {visible.map((track, index) => {
                   const dragging = drag?.from === index;
                   const offset = drag ? (dragging ? drag.offsetY : shiftFor(drag, index)) : 0;
+                  // Estimates follow the queue's real order, so they're left out mid-drag.
+                  const startSec = drag ? undefined : starts?.[index];
                   return (
                     <li
                       key={`${index}-${track.videoId}`}
+                      data-track-row
                       class={cn(
                         "group relative flex items-center gap-1 rounded-lg py-2 pr-2 pl-0.5",
                         dragging ? "z-10 bg-raised shadow-lg ring-1 shadow-black/40 ring-line" : "hover:bg-raised",
@@ -181,6 +192,11 @@ export function Queue() {
                           <span class="truncate">{track.author}</span>
                           {track.startSec ? <span class="shrink-0">· from {formatSec(track.startSec)}</span> : null}
                           {track.addedBy ? <span class="max-w-[45%] shrink-0 truncate">· {track.addedBy.name}</span> : null}
+                          {startSec != null && (
+                            <span class="shrink-0 whitespace-nowrap" title={`Starts around ${clockAt(startSec)}`}>
+                              · {startsIn(startSec)}
+                            </span>
+                          )}
                         </p>
                         {track.fromPlaylist ? (
                           <p class="flex items-center gap-1 text-xs text-muted" title={`From the playlist “${track.fromPlaylist.name}”`}>
@@ -190,7 +206,7 @@ export function Queue() {
                         ) : null}
                       </div>
                       <div class={ROW_ACTIONS}>
-                        <AddToPlaylist videoIds={[track.videoId]} />
+                        <TrackMenu track={{ ...track, atSec: () => track.startSec }} />
                         <Button
                           variant="ghost"
                           size="xs"

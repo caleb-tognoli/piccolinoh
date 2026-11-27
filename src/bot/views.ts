@@ -280,7 +280,8 @@ function totalDuration(tracks: { durationSec: number }[]): string {
 
 /**
  * Seconds until each queued track starts, or undefined when that isn't
- * predictable (nothing playing, paused, or autoplay off).
+ * predictable (nothing playing, paused, or autoplay off). A track queued from
+ * a timestamp only plays from there. The site has the same in web/src/lib/eta.ts.
  */
 export function queueEtas(session: Session, nowMs = Date.now()): number[] | undefined {
   const { current, queue, autoplay } = session;
@@ -288,7 +289,7 @@ export function queueEtas(session: Session, nowMs = Date.now()): number[] | unde
   let at = Math.max(0, current.durationSec - derivePosition(session, nowMs));
   return queue.map((track) => {
     const eta = at;
-    at += track.durationSec;
+    at += Math.max(0, track.durationSec - (track.startSec ?? 0));
     return eta;
   });
 }
