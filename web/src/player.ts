@@ -1,9 +1,13 @@
 import { effect } from "@preact/signals";
+import { sourceOf, type Source } from "./lib/media";
 import { trackPosition, type WSClient } from "./net";
+import { createSoundCloudPlayer } from "./players/soundcloud";
+import type { MediaPlayer, PlayerEvents, PlayState } from "./players/types";
+import { createVimeoPlayer } from "./players/vimeo";
+import { createYouTubePlayer } from "./players/youtube";
 import type { SerializedSession } from "./protocol";
 import { hideToast, lagging, muted, playerVolume, session, showToast, volume } from "./store";
 
-const IFRAME_API_URL = "https://www.youtube.com/iframe_api";
 const SYNC_INTERVAL_MS = 2000;
 /** Further off than this, jump straight to the room's position. */
 const SEEK_THRESHOLD_SEC = 2.0;
@@ -17,34 +21,28 @@ const STALL_THRESHOLD_MS = 5000;
 const RECONCILE_TOAST_MS = 4000;
 const RECONCILE_TOAST = "Controls are shared. Use the buttons below, or leave the session to watch on your own.";
 const CATCHING_UP_TOAST = "Catching up to the room…";
-// YT.PlayerState values
-const PLAYING = 1;
-const PAUSED = 2;
-const BUFFERING = 3;
 
-let apiReadyPromise: Promise<void> | null = null;
-
-function ensureIframeApi(): Promise<void> {
-  if (window.YT?.Player) return Promise.resolve();
-  if (apiReadyPromise) return apiReadyPromise;
-  apiReadyPromise = new Promise<void>((resolve) => {
-    window.onYouTubeIframeAPIReady = () => resolve();
-    const script = document.createElement("script");
-    script.src = IFRAME_API_URL;
-    script.async = true;
-    document.head.appendChild(script);
-  });
-  return apiReadyPromise;
-}
+const CREATE: Record<Source, (container: HTMLElement, events: PlayerEvents, firstId: string) => Promise<MediaPlayer>> = {
+  youtube: (container, events) => createYouTubePlayer(container, events),
+  soundcloud: createSoundCloudPlayer,
+  vimeo: createVimeoPlayer,
+};
 
 function derivedPosition(s: SerializedSession | null): number {
   return s?.current ? trackPosition(s.current) : 0;
 }
 
-export async function attachPlayer(containerId: string, ws: WSClient): Promise<() => void> {
-  await ensureIframeApi();
-
-  let player: YT.Player | null = null;
+/**
+ * Keeps the stage in step with the room: one embedded player per source,
+ * made the first time a track from it plays, with the one for the current
+ * track shown and the others stopped and hidden.
+ */
+export function attachPlayer(container: HTMLElement, ws: WSClient): () => void {
+  const players = new Map<Source, MediaPlayer>();
+  const creating = new Set<Source>();
+  let detached = false;
+  /** The player of the current track, once it has loaded it. */
+  let player: MediaPlayer | null = null;
   let lastEpoch = -1;
   let lastVideoId: string | null = null;
   let lastPaused = false;
@@ -54,33 +52,54 @@ export async function attachPlayer(containerId: string, ws: WSClient): Promise<(
   /** 0 at normal speed, else +1 / -1 while playing fast / slow to close a small drift. */
   let nudge: 0 | 1 | -1 = 0;
   let nudgeTimer: number | null = null;
-  /** Some videos only offer YouTube's 0.25 steps; then small drift is left alone, as before. */
+  /** Some videos only offer YouTube's 0.25 steps, and SoundCloud none; then small drift is left alone. */
   let canNudge = true;
+  /** Tracks whose length this browser already told the room. */
+  const lengthsSent = new Set<string>();
 
-  const readyPromise = new Promise<void>((resolveReady) => {
-    player = new window.YT!.Player(containerId, {
-      height: "100%",
-      width: "100%",
-      // The frame is display-only: playback changes made inside it never reach the server,
-      // so everyone drives the room from our own controls instead.
-      playerVars: { controls: 0, disablekb: 1, fs: 0, iv_load_policy: 3, rel: 0, playsinline: 1, autoplay: 0 },
-      events: {
-        onReady: (ev) => {
-          const iframe = ev.target.getIframe();
-          iframe.tabIndex = -1;
-          iframe.setAttribute("aria-hidden", "true");
-          resolveReady();
-        },
-        onStateChange: (ev) => onStateChange(ev.data),
-        onError: (ev) => onError(ev.data),
+  function eventsFor(source: Source): PlayerEvents {
+    const mine = () => player !== null && players.get(source) === player;
+    return {
+      onState: (state) => {
+        if (mine()) onStateChange(state);
       },
-    });
-  });
+      onError: (code, blocked) => {
+        const s = session.value;
+        if (!mine() || !s?.current) return;
+        if (blocked) ws.send({ type: "playbackError", videoId: s.current.videoId, code });
+        else console.warn(`${source} player error`, code);
+      },
+      onDuration: (videoId, sec) => {
+        const cur = session.value?.current;
+        // Only lengths the room doesn't know yet (a SoundCloud set's later tracks).
+        if (cur?.videoId !== videoId || cur.durationSec > 0 || lengthsSent.has(videoId)) return;
+        lengthsSent.add(videoId);
+        ws.send({ type: "length", videoId, durationSec: sec });
+      },
+    };
+  }
 
-  await readyPromise;
+  function ensurePlayer(source: Source, firstId: string): void {
+    if (creating.has(source)) return;
+    creating.add(source);
+    CREATE[source](container, eventsFor(source), firstId).then(
+      (made) => {
+        if (detached) {
+          made.destroy();
+          return;
+        }
+        players.set(source, made);
+        applyVolume();
+        applyServerState();
+      },
+      (err: unknown) => {
+        creating.delete(source);
+        console.warn(`couldn't start the ${source} player`, err);
+      },
+    );
+  }
 
   function applyServerState(): void {
-    if (!player) return;
     const s = session.value;
     if (!s) return;
     if (s.epoch < lastEpoch) return;
@@ -91,30 +110,43 @@ export async function attachPlayer(containerId: string, ws: WSClient): Promise<(
     const paused = s.current?.pausedAtPositionSec != null;
 
     if (videoId !== lastVideoId) {
+      stopNudge();
+      if (!videoId) {
+        player?.stop();
+        lastVideoId = null;
+        return;
+      }
+      const source = sourceOf(videoId);
+      const next = players.get(source);
+      if (next !== player && player) {
+        player.stop();
+        player.host.hidden = true;
+      }
+      if (!next) {
+        // Its player loads first; this runs again once it's ready.
+        player = null;
+        ensurePlayer(source, videoId);
+        return;
+      }
+      player = next;
+      player.host.hidden = false;
       lastVideoId = videoId;
       lastPaused = paused;
-      stopNudge();
       canNudge = true;
-      if (videoId) {
-        // loadVideoById autoplays, so a paused room only cues the track.
-        if (paused) player.cueVideoById({ videoId, startSeconds: derivedPosition(s) });
-        else player.loadVideoById({ videoId, startSeconds: derivedPosition(s) });
-      } else {
-        player.stopVideo();
-      }
+      player.load(videoId, derivedPosition(s), paused);
       return;
     }
 
-    if (!videoId) return;
+    if (!videoId || !player) return;
 
     if (paused !== lastPaused) {
       lastPaused = paused;
       stopNudge();
       if (paused) {
-        player.pauseVideo();
+        player.pause();
       } else {
-        player.seekTo(derivedPosition(s), true);
-        player.playVideo();
+        player.seek(derivedPosition(s));
+        player.play();
       }
       return;
     }
@@ -125,10 +157,9 @@ export async function attachPlayer(containerId: string, ws: WSClient): Promise<(
     // leave drift correction to the 2 s sync loop.
     if (!epochBumped) return;
     const expected = derivedPosition(s);
-    const actual = player.getCurrentTime();
-    if (Math.abs(expected - actual) > SEEK_THRESHOLD_SEC) {
+    if (Math.abs(expected - player.time()) > SEEK_THRESHOLD_SEC) {
       stopNudge();
-      player.seekTo(expected, true);
+      player.seek(expected);
     }
   }
 
@@ -139,7 +170,7 @@ export async function attachPlayer(containerId: string, ws: WSClient): Promise<(
     }
     if (nudge === 0) return;
     nudge = 0;
-    player?.setPlaybackRate(1);
+    player?.setRate(1);
   }
 
   /**
@@ -149,27 +180,27 @@ export async function attachPlayer(containerId: string, ws: WSClient): Promise<(
   function correctDrift(): void {
     if (!player) return;
     const s = session.value;
-    if (!s?.current || player.getPlayerState() !== PLAYING || lagging.value) {
+    if (!s?.current || player.state() !== "playing" || lagging.value) {
       stopNudge();
       return;
     }
-    if (nudge !== 0 && player.getPlaybackRate() === 1) {
+    if (nudge !== 0 && player.rate() === 1) {
       // The player rounded our rate back to 1x: this video can't be nudged.
       canNudge = false;
       nudge = 0;
     }
-    const drift = player.getCurrentTime() - derivedPosition(s); // > 0: ahead of the room
+    const drift = player.time() - derivedPosition(s); // > 0: ahead of the room
     const off = Math.abs(drift);
     if (off > SEEK_THRESHOLD_SEC) {
       stopNudge();
-      player.seekTo(derivedPosition(s), true);
+      player.seek(derivedPosition(s));
       return;
     }
     const direction = drift > 0 ? -1 : 1;
     if (nudge === 0) {
       if (off <= NUDGE_START_SEC || !canNudge) return;
       nudge = direction;
-      player.setPlaybackRate(1 + direction * NUDGE_RATE_DELTA);
+      player.setRate(1 + direction * NUDGE_RATE_DELTA);
     } else if (off <= NUDGE_STOP_SEC || direction !== nudge) {
       stopNudge();
       return;
@@ -187,16 +218,16 @@ export async function attachPlayer(containerId: string, ws: WSClient): Promise<(
    * a click on the video does. Loading, buffering, cued and ended are the player's own
    * transitions (every track change passes through them), not someone taking control.
    */
-  function divergesFromRoom(state: number): boolean {
+  function divergesFromRoom(state: PlayState): boolean {
     const cur = session.value?.current;
     if (!cur) return false;
     const serverPlaying = cur.pausedAtPositionSec == null;
-    return (serverPlaying && state === PAUSED) || (!serverPlaying && state === PLAYING);
+    return (serverPlaying && state === "paused") || (!serverPlaying && state === "playing");
   }
 
-  function onStateChange(state: number): void {
+  function onStateChange(state: PlayState): void {
     if (!player) return;
-    if (state !== PLAYING && state !== PAUSED) return;
+    if (state !== "playing" && state !== "paused") return;
 
     if (!divergesFromRoom(state)) {
       if (reconcileTimer != null) {
@@ -212,23 +243,18 @@ export async function attachPlayer(containerId: string, ws: WSClient): Promise<(
       const cur = session.value?.current;
       if (!cur || !player) return;
       // The room may have caught up (or a new track started loading) during the grace period.
-      if (!divergesFromRoom(player.getPlayerState())) return;
+      if (!divergesFromRoom(player.state())) return;
       stopNudge();
-      player.seekTo(derivedPosition(session.value), true);
-      if (cur.pausedAtPositionSec == null) player.playVideo();
-      else player.pauseVideo();
+      player.seek(derivedPosition(session.value));
+      if (cur.pausedAtPositionSec == null) player.play();
+      else player.pause();
       showToast(RECONCILE_TOAST, { durationMs: RECONCILE_TOAST_MS });
     }, RECONCILE_GRACE_MS);
   }
 
-  function onError(code: number): void {
-    const s = session.value;
-    if (!s?.current) return;
-    if (code === 101 || code === 150) {
-      ws.send({ type: "playbackError", videoId: s.current.videoId, code });
-    } else {
-      console.warn("youtube player error", code);
-    }
+  function applyVolume(): void {
+    const level = playerVolume(volume.value);
+    for (const p of players.values()) p.setVolume(level, muted.value);
   }
 
   const unsubSession = effect(() => {
@@ -238,13 +264,10 @@ export async function attachPlayer(containerId: string, ws: WSClient): Promise<(
   });
 
   const unsubVolume = effect(() => {
-    const level = playerVolume(volume.value);
-    // YouTube's setVolume(0) isn't reliably silent, so a zero level mutes as well.
-    const silent = muted.value || level === 0;
-    if (!player) return;
-    player.setVolume(level);
-    if (silent) player.mute();
-    else player.unMute();
+    // Subscribe to both, then set every player.
+    volume.value;
+    muted.value;
+    applyVolume();
   });
 
   const syncTimer = window.setInterval(() => {
@@ -252,8 +275,8 @@ export async function attachPlayer(containerId: string, ws: WSClient): Promise<(
     const s = session.value;
     if (!s?.current) return;
 
-    const state = player.getPlayerState();
-    const actual = player.getCurrentTime();
+    const state = player.state();
+    const actual = player.time();
 
     if (actual !== lastActualTime) {
       lastActualTime = actual;
@@ -263,15 +286,17 @@ export async function attachPlayer(containerId: string, ws: WSClient): Promise<(
         hideToast(CATCHING_UP_TOAST);
         const expected = derivedPosition(s);
         if (Math.abs(expected - actual) > SEEK_THRESHOLD_SEC) {
-          player.seekTo(expected, true);
+          player.seek(expected);
         }
       }
-    } else if ((state === PLAYING || state === BUFFERING) && performance.now() - lastActualUpdateAt > STALL_THRESHOLD_MS) {
+    } else if ((state === "playing" || state === "buffering") && performance.now() - lastActualUpdateAt > STALL_THRESHOLD_MS) {
       if (!lagging.value) {
         lagging.value = true;
         showToast(CATCHING_UP_TOAST);
       }
       stopNudge();
+      // A player can drop a play request made while it was still loading; asking again is harmless.
+      if (s.current.pausedAtPositionSec == null) player.play();
       return;
     }
 
@@ -280,12 +305,14 @@ export async function attachPlayer(containerId: string, ws: WSClient): Promise<(
   }, SYNC_INTERVAL_MS);
 
   return () => {
+    detached = true;
     window.clearInterval(syncTimer);
     if (reconcileTimer != null) window.clearTimeout(reconcileTimer);
     if (nudgeTimer != null) window.clearTimeout(nudgeTimer);
     unsubSession();
     unsubVolume();
-    player?.destroy();
+    for (const p of players.values()) p.destroy();
+    players.clear();
     player = null;
   };
 }

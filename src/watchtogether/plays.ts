@@ -6,6 +6,7 @@
 // recorded before stays. Only runs while the store has a database open.
 import type { DatabaseSync } from "node:sqlite";
 import { logger } from "../logger.js";
+import { onLengthLearned } from "./control.js";
 import { type CurrentTrack, onSessionChange, onTrackChange, type Session, type TrackEnd } from "./session.js";
 
 interface OpenPlay {
@@ -36,7 +37,14 @@ export function openPlays(database: DatabaseSync): void {
   optedOut.clear();
   const rows = db.prepare("SELECT guild_id, user_id FROM stats_optouts").all() as { guild_id: string; user_id: string }[];
   for (const r of rows) optedOut.add(`${r.guild_id}:${r.user_id}`);
-  unsubscribe = [onTrackChange(trackChanged), onSessionChange(syncRunning)];
+  unsubscribe = [onTrackChange(trackChanged), onSessionChange(syncRunning), onLengthLearned(lengthLearned)];
+}
+
+/** Plays of a track whose length wasn't known get it once a browser reports it. */
+function lengthLearned(_session: Session, videoId: string, durationSec: number): void {
+  safely("save learned length", () =>
+    db!.prepare("UPDATE plays SET duration_sec = ? WHERE video_id = ? AND duration_sec = 0").run(durationSec, videoId),
+  );
 }
 
 /** Banks played time on open plays (when `save`), then lets go of the database. Open rows stay open. */

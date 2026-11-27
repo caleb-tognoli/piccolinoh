@@ -21,7 +21,7 @@ export function JoinScreen() {
       <div class="flex w-full max-w-sm flex-col items-center gap-6 text-center">
         <div class="flex flex-col items-center gap-2">
           <Logo large />
-          <p class="text-muted">Watch YouTube together, in sync. Discord is the remote.</p>
+          <p class="text-muted">Watch and listen together, in sync. Discord is the remote.</p>
         </div>
         {!sessionId ? (
           others.length === 0 && <Alert>No room in this link. Use /join in Discord to get one.</Alert>

@@ -1,7 +1,7 @@
 import { ArrowLeft, GripVertical, ListMusic, Plus, Trash, X } from "lucide-preact";
 import type { ComponentChildren, RefObject } from "preact";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
-import { formatSec } from "../lib/format";
+import { formatLength, formatTotal } from "../lib/format";
 import { landingIndex, shiftFor, useListDrag } from "../lib/listDrag";
 import { act, canEdit, open, openId, openPlaylist, playlists } from "../playlists";
 import type { PlaylistDetail, PlaylistSummary } from "../protocol";
@@ -167,7 +167,7 @@ function ListRow({ playlist, editable }: { playlist: PlaylistSummary; editable: 
           <span class="block truncate text-sm font-medium">{playlist.name}</span>
           <span class="block text-xs text-muted tabular-nums">
             {tracksLabel(playlist.trackCount)}
-            {playlist.trackCount > 0 && ` · ${formatSec(playlist.durationSec)}`}
+            {playlist.trackCount > 0 && ` · ${formatLength(playlist.durationSec)}`}
           </span>
         </span>
       </button>
@@ -243,7 +243,7 @@ function Detail() {
       {playlist ? <Tracks playlist={playlist} editable={editable} /> : <p class="mt-3 text-sm text-muted">Loading…</p>}
       {tracks.length > 0 && (
         <p class="mt-2 text-xs text-muted tabular-nums">
-          {tracksLabel(tracks.length)} · {formatSec(tracks.reduce((sum, t) => sum + t.durationSec, 0))}
+          {tracksLabel(tracks.length)} · {formatTotal(tracks)}
         </p>
       )}
       {!editable && <GuestHint />}
@@ -454,7 +454,7 @@ function Tracks({ playlist, editable }: { playlist: PlaylistDetail; editable: bo
                   {track.title}
                 </p>
                 <p class="truncate text-xs text-muted">
-                  {track.author} · <span class="tabular-nums">{formatSec(track.durationSec)}</span>
+                  {track.author} · <span class="tabular-nums">{formatLength(track.durationSec)}</span>
                 </p>
               </div>
               <div class={cn(ROW_ACTIONS, "gap-0.5")}>

@@ -139,7 +139,8 @@ export type ClientMessage =
   | { type: "ping"; t0: number }
   | { type: "control"; action: ControlAction }
   | { type: "request"; id: number; request: PlaylistRequest }
-  | { type: "playbackError"; videoId: string; code: number };
+  | { type: "playbackError"; videoId: string; code: number }
+  | { type: "length"; videoId: string; durationSec: number };
 
 export interface PresenceMember {
   id: string;

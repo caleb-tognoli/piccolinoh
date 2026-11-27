@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { chapterIndexAt } from "../lib/chapters";
-import { formatSec } from "../lib/format";
+import { formatLength, formatSec } from "../lib/format";
 import { trackPosition } from "../net";
 import type { Chapter, CurrentTrack } from "../protocol";
 import { connected, sendControl, session, showRemaining, toggleRemaining } from "../store";
@@ -35,7 +35,8 @@ function chapterAt(track: CurrentTrack, sec: number): Chapter | undefined {
 export function TimeReadout({ track }: { track: CurrentTrack }) {
   useTicker(track.pausedAtPositionSec == null);
   const duration = track.durationSec;
-  const position = Math.max(0, Math.min(duration, trackPosition(track)));
+  // A track whose length isn't known yet just counts up.
+  const position = Math.max(0, duration > 0 ? Math.min(duration, trackPosition(track)) : trackPosition(track));
   const remaining = showRemaining.value;
   const chapter = chapterAt(track, position);
   return (
@@ -46,7 +47,7 @@ export function TimeReadout({ track }: { track: CurrentTrack }) {
       onClick={toggleRemaining}
     >
       <span class="shrink-0 tabular-nums">
-        {remaining ? `-${formatSec(duration - position)}` : `${formatSec(position)} / ${formatSec(duration)}`}
+        {remaining && duration > 0 ? `-${formatSec(duration - position)}` : `${formatSec(position)} / ${formatLength(duration)}`}
       </span>
       {chapter && (
         <span class="min-w-0 truncate" data-testid="current-chapter">
@@ -69,8 +70,9 @@ export function Progress({ track }: { track: CurrentTrack }) {
   const [pendingSec, setPendingSec] = useState<number | null>(null);
   const epoch = session.value?.epoch;
   const paused = track.pausedAtPositionSec != null;
-  const enabled = connected.value;
   const duration = track.durationSec;
+  // Until a track's length is known there's nothing to seek along.
+  const enabled = connected.value && duration > 0;
 
   useTicker(!paused);
 

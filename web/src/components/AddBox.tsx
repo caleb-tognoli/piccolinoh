@@ -1,6 +1,6 @@
 import { ListMusic, LoaderCircle, Search, X } from "lucide-preact";
 import { useEffect, useId, useRef, useState } from "preact/hooks";
-import { formatSec } from "../lib/format";
+import { formatLength } from "../lib/format";
 import { act, canEdit, request } from "../playlists";
 import type { Track } from "../protocol";
 import { connected, showToast } from "../store";
@@ -187,7 +187,7 @@ export function AddBox({ target }: { target: Target }) {
           id={target.kind === "queue" ? QUEUE_INPUT_ID : undefined}
           type="text"
           value={text}
-          placeholder={target.kind === "playlist" ? "Add a song: search or paste a link" : "Search or paste a YouTube or Spotify link"}
+          placeholder={target.kind === "playlist" ? "Add a song: search or paste a link" : "Search or paste a link"}
           aria-label={target.kind === "playlist" ? "Add to this playlist" : "Add to the queue"}
           aria-expanded={showing}
           aria-controls={showing ? popoverId : undefined}
@@ -268,7 +268,7 @@ export function AddBox({ target }: { target: Target }) {
                         <span class="min-w-0">
                           <span class="line-clamp-2 text-sm leading-snug">{track.title}</span>
                           <span class="block truncate text-xs text-muted">
-                            {track.author} · <span class="tabular-nums">{formatSec(track.durationSec)}</span>
+                            {track.author} · <span class="tabular-nums">{formatLength(track.durationSec)}</span>
                           </span>
                         </span>
                       </button>

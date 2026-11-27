@@ -15,15 +15,16 @@ interface Room {
 /**
  * Seconds from `nowMs` (server clock) until each queued track starts, or
  * undefined when that isn't predictable: nothing playing, paused, or autoplay
- * off. A track queued from a timestamp only plays from there.
+ * off. A track queued from a timestamp only plays from there. Past a track
+ * whose length isn't known yet (0) nothing is predictable either.
  */
-export function queueStarts(room: Room, nowMs: number): number[] | undefined {
+export function queueStarts(room: Room, nowMs: number): (number | undefined)[] | undefined {
   const { current, queue, autoplay } = room;
-  if (!current || current.pausedAtPositionSec != null || !autoplay) return undefined;
-  let at = Math.max(0, current.durationSec - (nowMs - current.startedAtServerMs) / 1000);
+  if (!current || current.pausedAtPositionSec != null || !autoplay || current.durationSec <= 0) return undefined;
+  let at: number | undefined = Math.max(0, current.durationSec - (nowMs - current.startedAtServerMs) / 1000);
   return queue.map((track) => {
     const eta = at;
-    at += Math.max(0, track.durationSec - (track.startSec ?? 0));
+    if (at !== undefined) at = track.durationSec > 0 ? at + Math.max(0, track.durationSec - (track.startSec ?? 0)) : undefined;
     return eta;
   });
 }

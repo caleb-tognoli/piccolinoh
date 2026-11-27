@@ -1,7 +1,10 @@
-// The bot's YouTube and Spotify lookups, handed to the site's Add boxes
+// The bot's YouTube, SoundCloud, Vimeo and Spotify lookups, handed to the site's Add boxes
 // (src/watchtogether/lookups.ts). Same rules as /play.
 import type { LookupService } from "../watchtogether/lookups.js";
-import { parseYouTubeUrl, resolveInput } from "./resolver.js";
+import { sourceOf } from "../watchtogether/media.js";
+import { parseYouTubeUrl, resolveInput, UNSUPPORTED_LINK } from "./resolver.js";
+import { parseSoundCloudUrl } from "./soundcloud.js";
+import { parseVimeoUrl, vimeoEnabledShowcases } from "./vimeo.js";
 import { parseSpotifyUrl, spotifyEnabled } from "./spotify.js";
 import { isEmbeddable, searchVideos } from "./youtube.js";
 
@@ -22,7 +25,19 @@ export const botLookups: LookupService = {
     const youtube = parseYouTubeUrl(query);
     if (youtube?.kind === "video") return { kind: "video" };
     if (youtube?.kind === "playlist") return { kind: "collection", label: "YouTube playlist" };
-    if (/^https?:\/\//.test(query)) return { kind: "unsupported", message: "Only YouTube and Spotify links are supported." };
+    const soundcloud = parseSoundCloudUrl(query);
+    if (soundcloud === "unsupported") return { kind: "unsupported", message: "Only SoundCloud track and set links are supported." };
+    // A short link may be a set; it then shows as several results.
+    if (soundcloud) return soundcloud.kind === "set" ? { kind: "collection", label: "SoundCloud set" } : { kind: "video" };
+    const vimeo = parseVimeoUrl(query);
+    if (vimeo === "unsupported") return { kind: "unsupported", message: "Only Vimeo video and showcase links are supported." };
+    if (vimeo?.kind === "showcase") {
+      return vimeoEnabledShowcases()
+        ? { kind: "collection", label: "Vimeo showcase" }
+        : { kind: "unsupported", message: "Vimeo showcases aren't enabled on this bot — paste a single video instead." };
+    }
+    if (vimeo) return { kind: "video" };
+    if (/^https?:\/\//.test(query)) return { kind: "unsupported", message: UNSUPPORTED_LINK };
     return { kind: "search" };
   },
   search: (query, limit) => searchVideos(query, limit),
@@ -36,5 +51,6 @@ export const botLookups: LookupService = {
       ...(result.dropped ? { dropped: result.dropped } : {}),
     };
   },
-  embeddable: isEmbeddable,
+  // SoundCloud and Vimeo tracks are checked when looked up.
+  embeddable: (videoId) => (sourceOf(videoId) === "youtube" ? isEmbeddable(videoId) : Promise.resolve(true)),
 };

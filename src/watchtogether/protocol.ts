@@ -73,5 +73,7 @@ export const clientMessageSchema = z.discriminatedUnion("type", [
     videoId: z.string().min(1).max(64),
     code: z.number().int(),
   }),
+  /** The playing track's length as its player reports it, when the room doesn't know it yet. */
+  z.object({ type: z.literal("length"), videoId: z.string().min(1).max(64), durationSec: z.number() }),
 ]);
 export type ClientMessage = z.infer<typeof clientMessageSchema>;

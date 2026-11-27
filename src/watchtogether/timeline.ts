@@ -39,6 +39,8 @@ export function scheduleAdvance(session: Session): void {
   clearTimeout(session.advanceTimer);
   session.advanceTimer = undefined;
   if (!session.current || session.current.pausedAtPositionSec != null) return;
+  // Length unknown until a browser's player reports it (control.ts learnLength).
+  if (session.current.durationSec <= 0) return;
 
   const remainingMs = Math.max(0, (session.current.durationSec - derivePosition(session)) * 1000);
   session.advanceTimer = setTimeout(() => {

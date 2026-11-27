@@ -36,6 +36,8 @@ export function EmptyStage() {
 }
 
 const CODE = "rounded bg-raised px-1.5 py-0.5 text-ink";
+const HINT = "mx-auto mt-1 max-w-md text-balance text-xs text-muted sm:text-sm";
+const SOURCES = "YouTube, SoundCloud and Vimeo play in sync for everyone here.";
 
 /** An empty room: named browsers are sent to the Add box; guests to Discord or their /join link. */
 function NothingYet() {
@@ -44,10 +46,10 @@ function NothingYet() {
       <>
         <div>
           <h1 class="font-semibold sm:text-lg">Nothing playing yet</h1>
-          <p class="mt-1 text-xs text-muted sm:text-sm">
-            Search or paste a YouTube link in the Add box, or type <code class={CODE}>/play</code> in Discord. Everyone
-            here will watch it in sync.
+          <p class={HINT}>
+            Search or paste a link in the Add box, or type <code class={CODE}>/play</code> in Discord.
           </p>
+          <p class={HINT}>{SOURCES}</p>
         </div>
         {/* Fullscreen shows only the stage, so there's no Add box to go to. */}
         {!fullscreen.value && (
@@ -61,10 +63,11 @@ function NothingYet() {
   return (
     <div>
       <h1 class="font-semibold sm:text-lg">Nothing playing yet</h1>
-      <p class="mt-1 text-xs text-muted sm:text-sm">
-        In Discord, type <code class={CODE}>/play</code> with a song name or a YouTube link, or open your{" "}
-        <code class={CODE}>/join</code> link to add from here. Everyone here will watch it in sync.
+      <p class={HINT}>
+        Type <code class={CODE}>/play</code> in Discord with a song or a link, or open your <code class={CODE}>/join</code> link to add from
+        here.
       </p>
+      <p class={HINT}>{SOURCES}</p>
     </div>
   );
 }

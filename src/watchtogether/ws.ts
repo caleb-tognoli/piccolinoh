@@ -3,7 +3,7 @@ import { WebSocket } from "ws";
 import { BROWSER_TTL_MS, type JoinIdentity, signJoinToken, verifyJoinToken } from "../joinToken.js";
 import { logger } from "../logger.js";
 import { ensureChapters } from "./chapters.js";
-import { applyControl, handlePlaybackError, setAutoplay } from "./control.js";
+import { applyControl, handlePlaybackError, learnLength, setAutoplay } from "./control.js";
 import { browserJoined, watchIdle } from "./idle.js";
 import { handlePlaylistRequest, playlistDetail, playlistSummaries, type Reply } from "./playlistApi.js";
 import { getPlaylist, onPlaylistChange, playlistsOpen } from "./playlists.js";
@@ -163,6 +163,9 @@ export function attachSocket(ws: WebSocket): void {
       }
       case "playbackError":
         handlePlaybackError(session, clients.get(ws)!.id, msg.videoId, msg.code);
+        return;
+      case "length":
+        learnLength(session, msg.videoId, msg.durationSec);
         return;
     }
   });

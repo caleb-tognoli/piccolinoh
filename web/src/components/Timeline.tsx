@@ -2,7 +2,7 @@
 // playing now. Together with the queue they read as one timeline.
 import { Pause, Play, Plus, RotateCcw, SkipForward } from "lucide-preact";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { formatSec } from "../lib/format";
+import { formatLength } from "../lib/format";
 import { serverNow, trackPosition } from "../net";
 import { act, canEdit } from "../playlists";
 import type { CurrentTrack, PlayedTrack } from "../protocol";
@@ -117,7 +117,7 @@ export function PlayedRow({ track, nowMs }: { track: PlayedTrack; nowMs: number 
       <div class="relative shrink-0 opacity-60 transition-opacity group-hover:opacity-100">
         <Thumbnail videoId={track.videoId} class="w-24" />
         <span class="absolute right-1 bottom-1 rounded bg-black/75 px-1 text-[11px] leading-4 font-medium tabular-nums">
-          {formatSec(track.durationSec)}
+          {formatLength(track.durationSec)}
         </span>
       </div>
       <div class="ml-2 min-w-0 flex-1 text-muted">
@@ -176,7 +176,7 @@ export function NowRow({ track, rowRef }: { track: CurrentTrack; rowRef?: { curr
       <div class="relative shrink-0">
         <Thumbnail videoId={track.videoId} class="w-24" />
         <span class="absolute right-1 bottom-1 rounded bg-black/75 px-1 text-[11px] leading-4 font-medium tabular-nums">
-          {formatSec(track.durationSec)}
+          {formatLength(track.durationSec)}
         </span>
       </div>
       <div class="ml-2 min-w-0 flex-1">

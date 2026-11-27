@@ -1,9 +1,10 @@
 # piccolinoh
 
-A YouTube watch-together website controlled by a Discord bot.
+A watch-together website for YouTube, SoundCloud and Vimeo, controlled by a
+Discord bot.
 
-Everyone in the room opens the site, which runs the official YouTube player in
-their browser. A small server owns the shared timeline (what's playing, where,
+Everyone in the room opens the site, which runs each source's official embedded
+player in their browser. A small server owns the shared timeline (what's playing, where,
 paused or not) and keeps every player in sync over a WebSocket. The Discord bot
 is the remote control: it finds videos and manages the queue.
 
@@ -11,8 +12,8 @@ is the remote control: it finds videos and manages the queue.
 
 ```
 Discord ──slash commands──▶ bot ──applyControl──▶ session (per channel) ──WebSocket──▶ browsers
-                             │                                                         (YouTube player)
-                             └──▶ YouTube (youtubei.js) / Spotify API (finding videos)
+                             │                                            (YouTube / SoundCloud / Vimeo player)
+                             └──▶ YouTube (youtubei.js), SoundCloud and Vimeo pages, Spotify API (finding tracks)
 ```
 
 Everything runs in one Node process (`src/main.ts`).
@@ -21,7 +22,8 @@ Everything runs in one Node process (`src/main.ts`).
   control actions (`control.ts`), WebSocket protocol (`ws.ts`, `protocol.ts`),
   HTTP server that also serves the built site (`server.ts`).
 - `src/bot/` — the Discord bot: slash commands (`commands.ts`), button clicks
-  (`buttons.ts`), video lookup (`resolver.ts`, `youtube.ts`, `spotify.ts`),
+  (`buttons.ts`), video lookup (`resolver.ts`, `youtube.ts`, `soundcloud.ts`,
+  `vimeo.ts`, `spotify.ts`),
   message rendering (`views.ts`) and the live player message (`player.ts`).
 - `src/joinToken.ts` — signed tokens in `/join` links so browsers show your
   Discord name.
@@ -79,7 +81,33 @@ accepts:
   `SPOTIFY_CLIENT_SECRET`). Each track is matched by searching
   `<artist> <title>` on YouTube Music (songs), then regular YouTube, preferring
   an upload within 5 s of Spotify's length. Spotify playlists can't be read
-  with Client Credentials, so they are rejected with a hint.
+  with Client Credentials, so they are rejected with a hint;
+- a SoundCloud **track** link (`soundcloud.com/<artist>/<track>`, or an
+  `on.soundcloud.com` short link), read from the track's public page (no key).
+  Private tracks and SoundCloud Go+ tracks (which only play a 30 s preview
+  outside SoundCloud) are refused;
+- a SoundCloud **set** link (`/sets/…`) — up to 200 tracks. A set page only
+  describes its first few tracks in full; the rest are looked up through
+  SoundCloud's public oEmbed, which has no length, so they're queued with
+  their length unknown (shown as –:––). The first browser that plays one
+  reports its length to the room (and the room's playlists and play log keep
+  it); until then the room doesn't advance past it on its own;
+- a Vimeo **video** link (`vimeo.com/<id>`, unlisted `vimeo.com/<id>/<hash>`,
+  `player.vimeo.com/video/<id>?h=…`, or inside a channel, group or showcase,
+  with `#t=1m30s`), from Vimeo's public oEmbed (no key);
+- a Vimeo **showcase** link (`vimeo.com/showcase/<id>`) — up to 500 videos,
+  through Vimeo's API, so only with `VIMEO_TOKEN` (a personal access token
+  with the public scope).
+
+SoundCloud and Vimeo tracks have ids of their own in the queue, playlists and
+play log (`sc:<track id>`, `vimeo:<id>` or `vimeo:<id>:<hash>`); a YouTube id
+is bare. Their stills and page links are kept in the `media` table
+(`src/watchtogether/media.ts`) and served to the site from
+`/media/<id>/thumb` and `/media/<id>/open`. On the site each source has its own
+player (`web/src/players/`) behind one interface, so the sync loop in
+`web/src/player.ts` doesn't care which plays. SoundCloud's widget can't change
+speed, and Vimeo's only for some owners, so for those small drift is fixed by
+seeking rather than by playing a little fast or slow.
 
 `/thisis <artist> [count]` is a "This Is"-style list built from YouTube Music
 rather than Spotify (Spotify blocks Client Credentials apps from its own
@@ -179,8 +207,9 @@ is sent playlist changes as they happen, wherever they were made.
 - **Add box** at the top of the queue, and in an open playlist: results show
   as you type in a popover under it (from 3 characters, after a 0.6 s pause;
   Enter searches at once and, once results show, adds the top one), with
-  queue, play next and save to playlist on each. A YouTube video link shows
-  its video right away. YouTube playlist and Spotify links are only named
+  queue, play next and save to playlist on each. A YouTube video, SoundCloud
+  track or Vimeo video link shows it right away. YouTube playlist, SoundCloud
+  set, Vimeo showcase and Spotify links are only named
   until you add them, then looked up one at a time. Lookups use the same code as `/play` (handed to the server
   in `src/main.ts`, see `src/watchtogether/lookups.ts`), and each person gets
   25 searches or link lookups a minute. A picked search result is checked for
@@ -194,7 +223,7 @@ is sent playlist changes as they happen, wherever they were made.
   actions in the queue and playlists show on hover (always on touch screens).
 - **⋯ More** on what's playing, each queue item, recently played and playlist
   tracks (and on right-clicking them): **Save to playlist**, **Open on
-  YouTube** and **Copy link** (what's playing opens and copies at the current
+  YouTube** (or SoundCloud, or Vimeo) and **Copy link** (what's playing opens and copies at the current
   time). Save to playlist, also on the whole queue and on search results, is a
   picker with recently used playlists first, ticks on those already holding the
   video, and "New playlist…". Guests get Open and Copy only.

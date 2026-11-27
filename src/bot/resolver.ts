@@ -1,5 +1,5 @@
-// Turns /play input (YouTube link, Spotify link, or search text) into playable
-// YouTube tracks.
+// Turns /play input (YouTube, SoundCloud, Vimeo or Spotify link, or search
+// text) into playable tracks. Searches and Spotify links end up on YouTube.
 import { logger } from "../logger.js";
 import { parseTime } from "./time.js";
 import type { Track } from "../watchtogether/session.js";
@@ -11,6 +11,8 @@ import {
   spotifyEnabled,
   type SpotifyTrack,
 } from "./spotify.js";
+import { parseSoundCloudUrl, resolveSoundCloud } from "./soundcloud.js";
+import { parseVimeoUrl, resolveVimeo } from "./vimeo.js";
 import { getArtistCatalog, getPlaylist, getVideo, isEmbeddable, searchSongs, searchVideos } from "./youtube.js";
 
 const VIDEO_ID_RE = /^[\w-]{11}$/;
@@ -214,6 +216,17 @@ export async function resolveArtist(query: string, limit: number): Promise<Resol
   }
 }
 
+export const UNSUPPORTED_LINK = "Only YouTube, SoundCloud, Vimeo and Spotify links are supported.";
+
+/** A SoundCloud or Vimeo result in /play's shape. */
+function fromSource(
+  result: { ok: true; tracks: Track[]; name?: string; total?: number; dropped?: string } | { ok: false; message: string },
+): ResolveResult {
+  if (!result.ok) return result;
+  const { name, ...rest } = result;
+  return { ...rest, ...(name !== undefined && result.tracks.length > 1 ? { playlistName: name } : {}) };
+}
+
 export async function resolveInput(input: string): Promise<ResolveResult> {
   const query = input.trim();
   try {
@@ -232,7 +245,13 @@ export async function resolveInput(input: string): Promise<ResolveResult> {
         ...(unavailable > 0 ? { total: tracks.length + unavailable, dropped: `${unavailable} unavailable` } : {}),
       };
     }
-    if (/^https?:\/\//.test(query)) return fail("Only YouTube and Spotify links are supported.");
+    const soundcloud = parseSoundCloudUrl(query);
+    if (soundcloud === "unsupported") return fail("Only SoundCloud track and set links are supported.");
+    if (soundcloud) return fromSource(await resolveSoundCloud(soundcloud));
+    const vimeo = parseVimeoUrl(query);
+    if (vimeo === "unsupported") return fail("Only Vimeo video and showcase links are supported.");
+    if (vimeo) return fromSource(await resolveVimeo(vimeo));
+    if (/^https?:\/\//.test(query)) return fail(UNSUPPORTED_LINK);
     return await resolveSearch(query);
   } catch (err) {
     logger.error({ err, input }, "resolveInput failed");

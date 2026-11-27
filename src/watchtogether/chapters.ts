@@ -4,6 +4,7 @@
 // The lookup itself is the Discord bot's (YouTube), handed in with
 // setChapterSource; without one, tracks simply have no chapters.
 import { logger } from "../logger.js";
+import { sourceOf } from "./media.js";
 import { type Chapter, type CurrentTrack, notifySessionChange, onTrackChange, type Session } from "./session.js";
 
 export const CHAPTER_CACHE_SIZE = 200;
@@ -28,6 +29,8 @@ export function setChapterSource(s: ChapterSource | undefined): void {
 export function ensureChapters(session: Session): void {
   const current = session.current;
   if (!source || !current || current.chapters || looked.has(current)) return;
+  // Chapters are YouTube's; SoundCloud and Vimeo tracks have none.
+  if (sourceOf(current.videoId) !== "youtube") return;
   looked.add(current);
   const found = lookup(source, current.videoId);
   if (Array.isArray(found)) {

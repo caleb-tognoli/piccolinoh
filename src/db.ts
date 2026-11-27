@@ -80,6 +80,15 @@ const MIGRATIONS: string[] = [
   `ALTER TABLE rooms ADD COLUMN channel_name TEXT;
    ALTER TABLE rooms ADD COLUMN closed_at INTEGER;
    CREATE UNIQUE INDEX rooms_channel ON rooms (channel_id) WHERE channel_id IS NOT NULL AND closed_at IS NULL;`,
+  // 5: what's known about SoundCloud and Vimeo tracks beyond the track itself
+  // (media.ts): a still, a page link, and a length learned while playing.
+  `CREATE TABLE media (
+     id           TEXT PRIMARY KEY,
+     thumb_url    TEXT,
+     page_url     TEXT,
+     duration_sec REAL,
+     updated_at   INTEGER NOT NULL
+   );`,
 ];
 
 /** Opens (creating if needed) the database at `file`, or in memory for ":memory:", and migrates it. */

@@ -4,7 +4,7 @@
 // that's attribution, not stats. Only works while the store has a database open.
 import type { DatabaseSync } from "node:sqlite";
 import { transaction } from "../db.js";
-import { applyControl } from "./control.js";
+import { applyControl, onLengthLearned } from "./control.js";
 import type { LastAction, Session, Track } from "./session.js";
 
 export const MAX_TRACKS = 500;
@@ -54,6 +54,7 @@ interface Removed {
 }
 
 let db: DatabaseSync | undefined;
+let unsubscribe: (() => void) | undefined;
 /** Recently removed tracks per playlist id, for undo. */
 const removed = new Map<number, Removed[]>();
 
@@ -73,11 +74,29 @@ function changed(guildId: string, playlistId: number, gone = false): void {
 export function openPlaylists(database: DatabaseSync): void {
   db = database;
   removed.clear();
+  unsubscribe?.();
+  unsubscribe = onLengthLearned((_session, videoId, durationSec) => learnLength(videoId, durationSec));
 }
 
 export function closePlaylists(): void {
   db = undefined;
   removed.clear();
+  unsubscribe?.();
+  unsubscribe = undefined;
+}
+
+/** Saved tracks whose length wasn't known (a SoundCloud set's) get the one a browser reported. */
+function learnLength(videoId: string, durationSec: number): void {
+  if (!db) return;
+  const rows = db
+    .prepare(
+      `SELECT DISTINCT p.guild_id, p.id FROM playlists p JOIN playlist_tracks t ON t.playlist_id = p.id
+       WHERE t.video_id = ? AND t.duration_sec = 0`,
+    )
+    .all(videoId) as { guild_id: string; id: number }[];
+  if (rows.length === 0) return;
+  db.prepare("UPDATE playlist_tracks SET duration_sec = ? WHERE video_id = ? AND duration_sec = 0").run(durationSec, videoId);
+  for (const r of rows) changed(r.guild_id, r.id);
 }
 
 /** Whether playlists can be used (the store has a database open). */

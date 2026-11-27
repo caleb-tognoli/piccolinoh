@@ -1,5 +1,6 @@
 import { logger } from "../logger.js";
 import { emitAction, type LastAction, notifySessionChange, type PlayedTrack, type Session, type Track, type TrackEnd } from "./session.js";
+import { info as mediaInfo, MAX_LEARNED_SEC, remember as rememberMedia, sourceOf } from "./media.js";
 import { advance, derivePosition, scheduleAdvance } from "./timeline.js";
 
 export type ControlAction =
@@ -56,9 +57,17 @@ function stamp(track: Track, opts: ControlOptions): Track {
   const { addedBy: _a, fromPlaylist: _f, end: _e, endedAtMs: _t, ...rest } = track as PlayedTrack;
   return {
     ...rest,
+    ...knownLength(track),
     ...(opts.userId && opts.by ? { addedBy: { userId: opts.userId, name: opts.by } } : {}),
     ...(opts.playlist ? { fromPlaylist: opts.playlist } : {}),
   };
+}
+
+/** A length learned while playing, for a track whose lookup had none (media.ts). */
+function knownLength(track: Track): { durationSec?: number } {
+  if (track.durationSec > 0 || sourceOf(track.videoId) === "youtube") return {};
+  const learned = mediaInfo(track.videoId)?.durationSec;
+  return learned ? { durationSec: learned } : {};
 }
 
 /** Applies `action`; returns what happened for the action log, or undefined for no-ops. */
@@ -93,7 +102,8 @@ export function applyControl(
       break;
     case "seek": {
       if (!current) return;
-      const toSec = Math.max(0, Math.min(action.toSec, current.durationSec));
+      // A track whose length isn't known yet can be sought anywhere; its player stops at the end.
+      const toSec = Math.max(0, current.durationSec > 0 ? Math.min(action.toSec, current.durationSec) : action.toSec);
       if (current.pausedAtPositionSec != null) current.pausedAtPositionSec = toSec;
       else current.startedAtServerMs = Date.now() - toSec * 1000;
       timelineChanged(session);
@@ -194,6 +204,35 @@ export function setAutoplay(session: Session, enabled: boolean, opts: ControlOpt
   notifySessionChange(session);
   emitAction(session, note, opts.silent);
   return note;
+}
+
+type LengthListener = (session: Session, videoId: string, durationSec: number) => void;
+const lengthListeners = new Set<LengthListener>();
+
+/** A track's length was learned from a browser (playlists and the play log keep it too). */
+export function onLengthLearned(fn: LengthListener): () => void {
+  lengthListeners.add(fn);
+  return () => lengthListeners.delete(fn);
+}
+
+/**
+ * A browser's player reports the length of the playing track, which its lookup
+ * didn't know (a SoundCloud set's later tracks). The first sane report wins:
+ * the track and its copies in the queue get it, and the room can now advance.
+ */
+export function learnLength(session: Session, videoId: string, durationSec: number): boolean {
+  const { current } = session;
+  if (current?.videoId !== videoId || current.durationSec > 0 || sourceOf(videoId) === "youtube") return false;
+  if (!Number.isFinite(durationSec) || durationSec < 1 || durationSec > MAX_LEARNED_SEC) return false;
+  const sec = Math.round(durationSec * 1000) / 1000;
+  // In place: the play log tracks the current track by identity.
+  current.durationSec = sec;
+  for (const track of session.queue) if (track.videoId === videoId && track.durationSec === 0) track.durationSec = sec;
+  rememberMedia(videoId, { durationSec: sec });
+  for (const fn of lengthListeners) fn(session, videoId, sec);
+  scheduleAdvance(session);
+  notifySessionChange(session);
+  return true;
 }
 
 /** Skips the current video once a majority of clients report it can't be embedded. */

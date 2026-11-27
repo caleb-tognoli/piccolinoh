@@ -12,6 +12,7 @@ import {
   ThumbnailBuilder,
 } from "discord.js";
 import type { Playlist, PlaylistSummary, PlaylistTrack } from "../watchtogether/playlists.js";
+import { pageUrl, thumbUrl } from "../watchtogether/media.js";
 import type { LastAction, Session, Track } from "../watchtogether/session.js";
 import {
   formatListened,
@@ -69,14 +70,15 @@ export function esc(text: string): string {
   return escapeMarkdown(text).replace(/[[\]]/g, "\\$&");
 }
 
-function thumbnail(videoId: string): string {
-  return `https://i.ytimg.com/vi/${videoId}/mqdefault.jpg`;
+/** A track's length, or a dash while it isn't known (a SoundCloud set's later tracks until they play). */
+export function formatLength(sec: number): string {
+  return sec > 0 ? formatDuration(sec) : "–:––";
 }
 
 function trackLine(track: Track): string {
   const from = track.startSec ? ` · from ${formatDuration(track.startSec)}` : "";
   const added = track.addedBy ? ` · added by ${esc(track.addedBy.name)}` : "";
-  return `**${esc(track.title)}** — ${esc(track.author)} · ${formatDuration(track.durationSec)}${from}${added}`;
+  return `**${esc(track.title)}** — ${esc(track.author)} · ${formatLength(track.durationSec)}${from}${added}`;
 }
 
 function text(content: string): TextDisplayBuilder {
@@ -171,7 +173,7 @@ export function progressBar(positionSec: number, durationSec: number): string {
   const ratio = durationSec > 0 ? Math.min(1, Math.max(0, positionSec / durationSec)) : 0;
   const at = Math.min(BAR_WIDTH - 1, Math.floor(ratio * BAR_WIDTH));
   const bar = "▬".repeat(at) + "●" + "─".repeat(BAR_WIDTH - 1 - at);
-  return `\`${formatDuration(positionSec)}\` ${bar} \`${formatDuration(durationSec)}\``;
+  return `\`${formatDuration(positionSec)}\` ${bar} \`${formatLength(durationSec)}\``;
 }
 
 const joinButton = () => button(`${ID.player}:join`, "🔗 Join");
@@ -189,6 +191,7 @@ function statusLabel(label: string): string {
 function timeline(session: Session): string {
   const current = session.current!;
   if (current.pausedAtPositionSec != null) return progressBar(current.pausedAtPositionSec, current.durationSec);
+  if (current.durationSec <= 0) return "`–:––` · the length shows once it plays on the site";
   const endsAt = Math.round((current.startedAtServerMs + current.durationSec * 1000) / 1000);
   return `\`${formatDuration(current.durationSec)}\` · ends <t:${endsAt}:R>`;
 }
@@ -207,15 +210,20 @@ export function playerView(session: Session): V2Message {
     container.setAccentColor(paused ? COLORS.paused : COLORS.playing);
     const lines = [
       statusLabel(paused ? "PAUSED" : "NOW PLAYING"),
-      `**[${esc(current.title)}](https://youtu.be/${current.videoId})**`,
+      `**[${esc(current.title)}](${pageUrl(current.videoId)})**`,
       esc(current.author),
     ];
     if (current.addedBy) lines.push(`-# added by ${esc(current.addedBy.name)}`);
-    container.addSectionComponents(
-      new SectionBuilder()
-        .addTextDisplayComponents(text(lines.join("\n")))
-        .setThumbnailAccessory(new ThumbnailBuilder().setURL(thumbnail(current.videoId))),
-    );
+    const still = thumbUrl(current.videoId);
+    if (still) {
+      container.addSectionComponents(
+        new SectionBuilder()
+          .addTextDisplayComponents(text(lines.join("\n")))
+          .setThumbnailAccessory(new ThumbnailBuilder().setURL(still)),
+      );
+    } else {
+      container.addTextDisplayComponents(text(lines.join("\n")));
+    }
     const details = [timeline(session)];
     if (!autoplay) details.push("-# Autoplay off · stops after this track");
     container.addTextDisplayComponents(text(details.join("\n")));
@@ -286,22 +294,25 @@ function listHeader(prefix: string, page: number, lines: string[]): SectionBuild
     .setButtonAccessory(button(`${prefix}:page:${page}:refresh`, "↻"));
 }
 
+/** Their total length; "1:02:03+" when some lengths aren't known yet. */
 function totalDuration(tracks: { durationSec: number }[]): string {
-  return formatDuration(tracks.reduce((sum, t) => sum + t.durationSec, 0));
+  const total = formatDuration(tracks.reduce((sum, t) => sum + t.durationSec, 0));
+  return tracks.some((t) => t.durationSec <= 0) ? `${total}+` : total;
 }
 
 /**
  * Seconds until each queued track starts, or undefined when that isn't
  * predictable (nothing playing, paused, or autoplay off). A track queued from
- * a timestamp only plays from there. The site has the same in web/src/lib/eta.ts.
+ * a timestamp only plays from there. Past a track whose length isn't known yet
+ * nothing is predictable either. The site has the same in web/src/lib/eta.ts.
  */
-export function queueEtas(session: Session, nowMs = Date.now()): number[] | undefined {
+export function queueEtas(session: Session, nowMs = Date.now()): (number | undefined)[] | undefined {
   const { current, queue, autoplay } = session;
-  if (!current || current.pausedAtPositionSec != null || !autoplay) return undefined;
-  let at = Math.max(0, current.durationSec - derivePosition(session, nowMs));
+  if (!current || current.pausedAtPositionSec != null || !autoplay || current.durationSec <= 0) return undefined;
+  let at: number | undefined = Math.max(0, current.durationSec - derivePosition(session, nowMs));
   return queue.map((track) => {
     const eta = at;
-    at += Math.max(0, track.durationSec - (track.startSec ?? 0));
+    if (at !== undefined) at = track.durationSec > 0 ? at + Math.max(0, track.durationSec - (track.startSec ?? 0)) : undefined;
     return eta;
   });
 }
@@ -327,7 +338,8 @@ export function queueView(session: Session, page: number, notice?: string, nowMs
     const id = (op: QueueOp) => `${ID.queue}:${op}:${page}:${index}:${track.videoId}`;
     const first = index === 0;
     const last = index === queue.length - 1;
-    const eta = etas ? ` · *in ${formatDuration(etas[index]!)}*` : "";
+    const etaSec = etas?.[index];
+    const eta = etaSec !== undefined ? ` · *in ${formatDuration(etaSec)}*` : "";
     container.addTextDisplayComponents(text(`\`${index + 1}.\` ${trackLine(track)}${eta}`));
     container.addActionRowComponents(
       row(
@@ -392,7 +404,7 @@ export function playlistsView(playlists: PlaylistSummary[], page: number): V2Mes
   const start = page * PLAYLISTS_PAGE_SIZE;
   const lines = playlists
     .slice(start, start + PLAYLISTS_PAGE_SIZE)
-    .map((p) => `**${esc(p.name)}** · ${plural(p.trackCount, "track")} · ${formatDuration(p.durationSec)}`);
+    .map((p) => `**${esc(p.name)}** · ${plural(p.trackCount, "track")} · ${formatLength(p.durationSec)}`);
   container.addSectionComponents(
     listHeader(ID.playlists, page, [`**Playlists** · ${playlists.length}`, "-# `/playlist show` to see one"]),
   );
@@ -404,7 +416,7 @@ export function playlistsView(playlists: PlaylistSummary[], page: number): V2Mes
 
 function playlistTrackLine(track: PlaylistTrack): string {
   const added = track.addedBy ? ` · added by <@${track.addedBy}>` : "";
-  return `**${esc(track.title)}** — ${esc(track.author)} · ${formatDuration(track.durationSec)}${added}`;
+  return `**${esc(track.title)}** — ${esc(track.author)} · ${formatLength(track.durationSec)}${added}`;
 }
 
 /**

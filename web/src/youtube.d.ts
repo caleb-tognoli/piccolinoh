@@ -20,7 +20,7 @@ declare namespace YT {
   }
 
   class Player {
-    constructor(elementId: string, options: PlayerOptions);
+    constructor(element: string | HTMLElement, options: PlayerOptions);
     playVideo(): void;
     pauseVideo(): void;
     stopVideo(): void;

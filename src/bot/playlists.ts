@@ -99,7 +99,7 @@ export const playlistCommand: Command = {
     .addSubcommand((s) =>
       s
         .setName("add")
-        .setDescription("Add a YouTube or Spotify link, or a search, to a playlist (made if new)")
+        .setDescription("Add a link or a search to a playlist (made if new)")
         .addStringOption(nameOption("Playlist"))
         .addStringOption((o) => o.setName("query").setDescription("Link or search text").setRequired(true)),
     )

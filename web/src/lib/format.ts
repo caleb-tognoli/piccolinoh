@@ -6,6 +6,17 @@ export function formatListened(sec: number): string {
   return h < 10 ? `${(Math.round(h * 10) / 10).toString()} h` : `${Math.round(h)} h`;
 }
 
+/** Tracks' total length; "1:02:03+" when some lengths aren't known yet. */
+export function formatTotal(tracks: { durationSec: number }[]): string {
+  const total = formatSec(tracks.reduce((sum, t) => sum + t.durationSec, 0));
+  return tracks.some((t) => t.durationSec <= 0) ? `${total}+` : total;
+}
+
+/** A track's length, or a dash while it isn't known (a SoundCloud set's later tracks until they play). */
+export function formatLength(sec: number): string {
+  return sec > 0 ? formatSec(sec) : "–:––";
+}
+
 /** 75 -> "1:15", 3716 -> "1:01:56" */
 export function formatSec(n: number): string {
   const total = Math.max(0, Math.floor(n));

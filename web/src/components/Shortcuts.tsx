@@ -84,7 +84,8 @@ export function useKeyboardShortcuts(onHelp: () => void): void {
         action = { kind: "skip" };
         showToast("Skipped", { durationMs: FEEDBACK_TOAST_MS });
       } else if (key in SEEK_KEYS) {
-        const toSec = Math.max(0, Math.min(current.durationSec, trackPosition(current) + SEEK_KEYS[key]!));
+        const target = trackPosition(current) + SEEK_KEYS[key]!;
+        const toSec = Math.max(0, current.durationSec > 0 ? Math.min(current.durationSec, target) : target);
         action = { kind: "seek", toSec };
         showToast(`Jumped to ${formatSec(toSec)}`, { durationMs: FEEDBACK_TOAST_MS });
       }

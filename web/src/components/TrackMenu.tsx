@@ -1,8 +1,9 @@
 // A track's rarer actions behind one ⋯ button: save to a playlist, open it on
-// YouTube, copy its link. Right-clicking the row or card holding the button
+// its own site (YouTube, SoundCloud, Vimeo), copy its link. Right-clicking the row or card holding the button
 // (marked `data-track-row`) opens the same menu.
 import { Copy, Ellipsis, ExternalLink, ListPlus, Trash2 } from "lucide-preact";
 import { useEffect, useRef, useState } from "preact/hooks";
+import { pageUrl, SOURCE_NAMES, sourceOf } from "../lib/media";
 import { canEdit } from "../playlists";
 import { showToast } from "../store";
 import { Button } from "../ui/Button";
@@ -15,12 +16,6 @@ export interface MenuTrack {
   title: string;
   /** Where the link should start, read when it's used (e.g. what's playing: its current position). */
   atSec?: () => number | undefined;
-}
-
-/** `https://youtu.be/<id>`, from `atSec` when that's a second or more in. */
-export function youtubeLink(videoId: string, atSec?: number): string {
-  const t = atSec != null ? Math.floor(atSec) : 0;
-  return `https://youtu.be/${videoId}${t > 0 ? `?t=${t}` : ""}`;
 }
 
 async function copyLink(url: string): Promise<void> {
@@ -58,7 +53,7 @@ export function TrackMenu({
   const [open, setOpen] = useState<Open | null>(null);
   const button = useRef<HTMLButtonElement>(null);
   const close = () => setOpen(null);
-  const link = () => youtubeLink(track.videoId, track.atSec?.());
+  const link = () => pageUrl(track.videoId, track.atSec?.());
 
   useEffect(() => {
     const row = button.current?.closest<HTMLElement>("[data-track-row]");
@@ -106,7 +101,7 @@ export function TrackMenu({
               close();
             }}
           >
-            <ExternalLink class="size-4 text-muted" /> Open on YouTube
+            <ExternalLink class="size-4 text-muted" /> Open on {SOURCE_NAMES[sourceOf(track.videoId)]}
           </a>
           <button
             type="button"

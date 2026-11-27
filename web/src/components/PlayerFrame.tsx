@@ -7,7 +7,6 @@ import { NowPlaying } from "./NowPlaying";
 import { Toast } from "./Toast";
 import { UpNext } from "./UpNext";
 
-const PLAYER_ID = "yt-player";
 /** How long the fullscreen controls stay up after the last mouse move, tap or key press. */
 const IDLE_MS = 3000;
 /** Space kept between the fullscreen controls and Up next / toasts lifted above them. */
@@ -79,16 +78,7 @@ export function PlayerFrame({ theater }: { theater?: boolean }) {
   useEffect(() => {
     const ws = wsClient.value;
     if (!containerRef.current || !ws) return;
-    let detach: (() => void) | null = null;
-    let cancelled = false;
-    void attachPlayer(PLAYER_ID, ws).then((d) => {
-      if (cancelled) d();
-      else detach = d;
-    });
-    return () => {
-      cancelled = true;
-      detach?.();
-    };
+    return attachPlayer(containerRef.current, ws);
   }, []);
 
   const controls = useFullscreenControls();
@@ -122,7 +112,8 @@ export function PlayerFrame({ theater }: { theater?: boolean }) {
         controls.on && !controls.shown && "cursor-none",
       )}
     >
-      <div id={PLAYER_ID} ref={containerRef}></div>
+      {/* One player per source (YouTube, SoundCloud, Vimeo), each filling the stage. */}
+      <div ref={containerRef}></div>
       <EmptyStage />
       <UpNext />
       {controls.on && hasTrack && (

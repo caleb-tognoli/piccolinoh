@@ -2,7 +2,7 @@ import { ArrowDown, ArrowUp, GripVertical, ListMusic, X } from "lucide-preact";
 import { useRef, useState } from "preact/hooks";
 import { useFollow } from "../lib/follow";
 import { queueStarts, startsIn } from "../lib/eta";
-import { formatSec } from "../lib/format";
+import { formatLength, formatSec, formatTotal } from "../lib/format";
 import { shiftFor, useListDrag } from "../lib/listDrag";
 import type { Track } from "../protocol";
 import { canEdit } from "../playlists";
@@ -55,7 +55,6 @@ export function Queue() {
   const queue = s?.queue ?? [];
   const history = s?.history ?? [];
   const current = s?.current;
-  const totalSec = queue.reduce((sum, t) => sum + t.durationSec, 0);
   const scroller = useRef<HTMLDivElement>(null);
   const nowRow = useRef<HTMLLIElement>(null);
   const upNext = useRef<HTMLDivElement>(null);
@@ -104,7 +103,7 @@ export function Queue() {
       meta={
         queue.length > 0 ? (
           <span class="flex items-center gap-1">
-            {formatSec(totalSec)} total
+            {formatTotal(queue)} total
             <AddToPlaylist
               videoIds={[...(current ? [current.videoId] : []), ...queue.map((t) => t.videoId)]}
               label="Save what's playing and the queue to a playlist"
@@ -178,7 +177,7 @@ export function Queue() {
                       <div class="relative shrink-0">
                         <Thumbnail videoId={track.videoId} class="pointer-events-none w-24" />
                         <span class="absolute right-1 bottom-1 rounded bg-black/75 px-1 text-[11px] leading-4 font-medium tabular-nums">
-                          {formatSec(track.durationSec)}
+                          {formatLength(track.durationSec)}
                         </span>
                       </div>
                       <div class="ml-2 min-w-0 flex-1">

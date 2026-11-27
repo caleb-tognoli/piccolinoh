@@ -70,7 +70,7 @@ export function seek(session: Session, input: string, opts: ControlOptions): Out
   if (!session.current) return "Nothing playing to seek in.";
   const toSec = parseSeek(input, derivePosition(session));
   if (toSec === null) return "Use a time like `1:23`, `83`, `+30` or `-10`.";
-  if (toSec > session.current.durationSec) return `That's past the end (${formatDuration(session.current.durationSec)}).`;
+  if (session.current.durationSec > 0 && toSec > session.current.durationSec) return `That's past the end (${formatDuration(session.current.durationSec)}).`;
   return applyControl(session, { kind: "seek", toSec }, opts)!;
 }
 
@@ -174,7 +174,7 @@ export const commands: Command[] = [
     execute: (interaction, session) => interaction.reply(joinReply(session, person(interaction), interaction.guild?.name)),
   },
   {
-    data: slash("play", "Queue a YouTube or Spotify link, or search YouTube").addStringOption((o) =>
+    data: slash("play", "Queue a YouTube, SoundCloud, Vimeo or Spotify link, or search YouTube").addStringOption((o) =>
       o.setName("query").setDescription("Link or search text").setRequired(true),
     ),
     async execute(interaction, session) {
@@ -183,7 +183,7 @@ export const commands: Command[] = [
     },
   },
   {
-    data: slash("playnext", "Queue a YouTube or Spotify link, or search YouTube, to play next").addStringOption((o) =>
+    data: slash("playnext", "Queue a link or a YouTube search to play next").addStringOption((o) =>
       o.setName("query").setDescription("Link or search text").setRequired(true),
     ),
     async execute(interaction, session) {

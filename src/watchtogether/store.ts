@@ -9,6 +9,7 @@ import { logger } from "../logger.js";
 import { closePlays, currentPlayId, dropPlay, endPlay, endUnclaimedPlays, openPlays, resumePlay } from "./plays.js";
 import { stopIdle } from "./idle.js";
 import { closePlaylists, forgetGuildPlaylists, openPlaylists } from "./playlists.js";
+import { closeMedia, openMedia } from "./media.js";
 import { closeStats, openStats } from "./stats.js";
 import { createSession, notifySessionChange, onSessionChange, plainTrack, type Session } from "./session.js";
 import { derivePosition } from "./timeline.js";
@@ -136,6 +137,7 @@ export function openStore(database: DatabaseSync): void {
   openPlays(db);
   openPlaylists(db);
   openStats(db);
+  openMedia(db);
   const rows = db
     .prepare(
       `SELECT r.id, r.guild_id, r.channel_id, r.channel_name, s.state FROM rooms r
@@ -208,6 +210,7 @@ function remove(session: Session, reason: string): void {
 function detach(): void {
   closePlaylists();
   closeStats();
+  closeMedia();
   unsubscribe?.();
   unsubscribe = undefined;
   clearTimeout(saveTimer);

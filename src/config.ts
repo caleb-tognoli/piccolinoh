@@ -19,6 +19,7 @@ const schema = z
     DATA_DIR: z.string().min(1).default("data"),
     SPOTIFY_CLIENT_ID: optional,
     SPOTIFY_CLIENT_SECRET: optional,
+    VIMEO_TOKEN: optional,
     NODE_ENV: z.enum(["development", "production", "test"]).default("development"),
     LOG_LEVEL: z.enum(["trace", "debug", "info", "warn", "error", "fatal"]).default("info"),
   })
