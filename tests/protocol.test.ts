@@ -2,7 +2,7 @@ import type { AddressInfo } from "node:net";
 import type { FastifyInstance } from "fastify";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { WebSocket } from "ws";
-import { signJoinToken, verifyJoinToken } from "../src/joinToken.js";
+import { BROWSER_TTL_MS, signJoinToken, verifyJoinToken } from "../src/joinToken.js";
 import { applyControl } from "../src/watchtogether/control.js";
 import { startServer } from "../src/watchtogether/server.js";
 import type { Session } from "../src/watchtogether/session.js";
@@ -156,8 +156,8 @@ describe("state server protocol", () => {
     expect(session.autoplay).toBe(true);
   });
 
-  it("hands a named browser a fresh token on welcome, and a guest none", async () => {
-    const stale = signJoinToken({ sid: session.id, gid: session.guildId, dn: "Alice", uid: "111", exp: Date.now() + 1_000 });
+  it("hands a named browser a month-long token on welcome, and a guest none", async () => {
+    const stale = signJoinToken({ sid: session.id, gid: session.guildId, dn: "Alice", uid: "111", gn: "Night Owls", exp: Date.now() + 1_000 });
     const named = new WebSocket(`ws://127.0.0.1:${port}/ws`);
     const guest = new WebSocket(`ws://127.0.0.1:${port}/ws`);
     const namedWelcome = next(named, (m) => m.type === "welcome");
@@ -169,8 +169,12 @@ describe("state server protocol", () => {
     const { joinToken } = await namedWelcome;
     expect(joinToken).not.toBe(stale);
     const payload = JSON.parse(Buffer.from(joinToken.split(".")[0], "base64url").toString("utf8"));
-    expect(payload.exp).toBeGreaterThan(Date.now() + 50 * 60_000);
-    expect(verifyJoinToken(joinToken, { sid: session.id, gid: session.guildId })).toEqual({ name: "Alice", userId: "111" });
+    expect(payload.exp).toBeGreaterThan(Date.now() + BROWSER_TTL_MS - 60_000);
+    expect(verifyJoinToken(joinToken, { sid: session.id, gid: session.guildId })).toEqual({
+      name: "Alice",
+      userId: "111",
+      guildName: "Night Owls",
+    });
     expect((await guestWelcome).joinToken).toBeUndefined();
   });
 });

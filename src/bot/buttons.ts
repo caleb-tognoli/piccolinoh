@@ -17,7 +17,7 @@ function notice(action: LastAction | undefined): string | undefined {
 }
 
 async function onPlayer(click: Click, session: Session, op: string): Promise<unknown> {
-  if (op === "join") return click.reply(joinReply(session, person(click)));
+  if (op === "join") return click.reply(joinReply(session, person(click), click.guild?.name));
   if (op === "queue") return click.reply(queueReply(session));
 
   const live = livePlayer(session.id);

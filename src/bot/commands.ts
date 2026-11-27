@@ -38,8 +38,8 @@ export function ephemeral(content: string) {
   return { content, flags: MessageFlags.Ephemeral } as const;
 }
 
-export function joinReply(session: Session, { userId, name }: Person) {
-  const token = signJoinToken({ sid: session.id, gid: session.guildId, dn: name, uid: userId });
+export function joinReply(session: Session, { userId, name }: Person, guildName?: string) {
+  const token = signJoinToken({ sid: session.id, gid: session.guildId, dn: name, uid: userId, ...(guildName ? { gn: guildName } : {}) });
   const url = `${config.PUBLIC_BASE_URL.replace(/\/$/, "")}/#${session.id}&t=${token}`;
   return { ...joinView(url, name), flags: MessageFlags.Ephemeral } as const;
 }
@@ -171,7 +171,7 @@ async function enqueue(
 export const commands: Command[] = [
   {
     data: slash("join", "Get your personal link to this server's watch session"),
-    execute: (interaction, session) => interaction.reply(joinReply(session, person(interaction))),
+    execute: (interaction, session) => interaction.reply(joinReply(session, person(interaction), interaction.guild?.name)),
   },
   {
     data: slash("play", "Queue a YouTube or Spotify link, or search YouTube").addStringOption((o) =>

@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { WebSocket } from "ws";
-import { type JoinIdentity, signJoinToken, verifyJoinToken } from "../joinToken.js";
+import { BROWSER_TTL_MS, type JoinIdentity, signJoinToken, verifyJoinToken } from "../joinToken.js";
 import { logger } from "../logger.js";
 import { ensureChapters } from "./chapters.js";
 import { applyControl, handlePlaybackError, setAutoplay } from "./control.js";
@@ -14,12 +14,13 @@ import { onSessionChange, serializeForClient, type Session } from "./session.js"
 import { getSession, sessionsForGuild } from "./store.js";
 
 const HELLO_TIMEOUT_MS = 5_000;
-/** Well inside the token's hour, so a connected browser always holds a valid one. */
+/** Keeps a connected browser's month-long token rolling. */
 export const TOKEN_REFRESH_MS = 20 * 60_000;
 
 function freshToken(session: Session, who: JoinIdentity): () => string {
   const uid = who.userId ? { uid: who.userId } : {};
-  return () => signJoinToken({ sid: session.id, gid: session.guildId, dn: who.name, ...uid });
+  const gn = who.guildName ? { gn: who.guildName } : {};
+  return () => signJoinToken({ sid: session.id, gid: session.guildId, dn: who.name, ...uid, ...gn, exp: Date.now() + BROWSER_TTL_MS });
 }
 
 interface Client {
@@ -113,8 +114,8 @@ export function attachSocket(ws: WebSocket): void {
       session.clients.add(ws);
       if (who?.userId) recordListener(session, who.userId);
       // Lets the browser find itself in presence lists. A named browser also
-      // gets a fresh token now and every so often, so reconnecting after the
-      // link's hour is up doesn't turn it into a guest.
+      // gets a month-long token now and every so often, kept out of the URL,
+      // so it rejoins named long after the link's hour is up.
       const fresh = who ? freshToken(session, who) : undefined;
       // canEdit: playlists (and adding tracks) need a Discord id.
       send(ws, { type: "welcome", clientId: id, canEdit: Boolean(who?.userId), ...(fresh ? { joinToken: fresh() } : {}) });

@@ -1,10 +1,13 @@
 // Signed tokens embedded in /join links. They carry the user's Discord display
-// name and user id to the web client; the server checks the signature before
-// trusting them.
+// name, user id and server name to the web client; the server checks the
+// signature before trusting them.
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { config } from "./config.js";
 
-const TTL_MS = 60 * 60 * 1000;
+/** A /join link: short, since links get copied around. */
+export const LINK_TTL_MS = 60 * 60 * 1000;
+/** What a joined browser keeps (in localStorage, never in the URL), so it rejoins named for a month. */
+export const BROWSER_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 
 interface Payload {
   sid: string;
@@ -12,6 +15,8 @@ interface Payload {
   dn: string;
   /** Discord user id. Links handed out before it existed have none. */
   uid?: string;
+  /** Discord server name, for the start page's room list. Older tokens have none. */
+  gn?: string;
   exp: number;
 }
 
@@ -20,7 +25,7 @@ function sign(payloadB64: string): Buffer {
 }
 
 export function signJoinToken(input: Omit<Payload, "exp"> & { exp?: number }): string {
-  const payload: Payload = { ...input, exp: input.exp ?? Date.now() + TTL_MS };
+  const payload: Payload = { ...input, exp: input.exp ?? Date.now() + LINK_TTL_MS };
   const payloadB64 = Buffer.from(JSON.stringify(payload)).toString("base64url");
   return `${payloadB64}.${sign(payloadB64).toString("base64url")}`;
 }
@@ -28,6 +33,7 @@ export function signJoinToken(input: Omit<Payload, "exp"> & { exp?: number }): s
 export interface JoinIdentity {
   name: string;
   userId?: string;
+  guildName?: string;
 }
 
 /** Returns who the token names if it is authentic, unexpired and for this session. */
@@ -50,5 +56,9 @@ export function verifyJoinToken(token: string, expected: { sid: string; gid: str
   if (typeof payload.exp !== "number" || payload.exp < Date.now()) return null;
   if (payload.sid !== expected.sid || payload.gid !== expected.gid) return null;
   if (typeof payload.dn !== "string") return null;
-  return typeof payload.uid === "string" ? { name: payload.dn, userId: payload.uid } : { name: payload.dn };
+  return {
+    name: payload.dn,
+    ...(typeof payload.uid === "string" ? { userId: payload.uid } : {}),
+    ...(typeof payload.gn === "string" ? { guildName: payload.gn } : {}),
+  };
 }

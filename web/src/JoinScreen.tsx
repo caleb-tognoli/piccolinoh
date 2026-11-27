@@ -1,111 +1,20 @@
-import { ArrowRight, CircleAlert, LoaderCircle } from "lucide-preact";
-import { useEffect, useState } from "preact/hooks";
+import { ArrowRight, CircleAlert, Hash, LoaderCircle, X } from "lucide-preact";
 import { Logo } from "./components/Logo";
-import { connect, startClockSync } from "./net";
-import { attachPlaylists, resetPlaylists } from "./playlists";
-import { joinError, presence, selfId, serverOffset, session, wsClient } from "./store";
+import { isLive, lastVisited, type SavedRoom, tokenInfo } from "./lib/rooms";
+import { joinRoom, joining, linkHash, openSavedRoom, parseHash, tokenFor } from "./room";
+import { forgetRoom, savedRooms } from "./savedRooms";
+import { joinError } from "./store";
 import { Button } from "./ui/Button";
-
-const STATE_TIMEOUT_MS = 10_000;
-const EXPIRED_MESSAGE = "This link has expired or the session has ended. Use /join in Discord to get a new one.";
-
-// Join links look like `/#<sessionId>&t=<joinToken>` (see /join in the bot).
-function parseHash(hash: string): { sessionId: string; joinToken?: string; name?: string } {
-  const [sessionId = "", ...params] = hash.slice(1).trim().split("&");
-  const joinToken = params.find((p) => p.startsWith("t="))?.slice(2);
-  // Peek at the token payload for the display name. Only a UI hint — the
-  // server verifies the token itself.
-  let name: string | undefined;
-  try {
-    const payloadB64 = joinToken?.split(".")[0];
-    if (payloadB64) {
-      const bytes = Uint8Array.from(atob(payloadB64.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
-      const payload = JSON.parse(new TextDecoder().decode(bytes)) as { dn?: unknown };
-      if (typeof payload.dn === "string") name = payload.dn;
-    }
-  } catch {
-    // malformed token; join as a guest
-  }
-  return { sessionId, joinToken, name };
-}
-
-/** Swaps the link's token for a fresher one, so a reload keeps the name. Fires no hashchange. */
-function replaceHashToken(joinToken: string): void {
-  const [sessionId = "", ...params] = location.hash.slice(1).trim().split("&");
-  const rest = params.filter((p) => !p.startsWith("t="));
-  history.replaceState(history.state, "", `#${[sessionId, `t=${joinToken}`, ...rest].join("&")}`);
-}
+import { ROW_ACTIONS } from "./ui/rowActions";
 
 export function JoinScreen() {
-  const [hash, setHash] = useState(location.hash);
-  const { sessionId, joinToken, name } = parseHash(hash);
-  const [joining, setJoining] = useState(false);
+  const { sessionId, linkToken } = parseHash(linkHash.value);
+  const { name } = tokenInfo(tokenFor(sessionId, linkToken));
   const error = joinError.value;
-
-  // Pasting a new /join link into this tab only changes the hash.
-  useEffect(() => {
-    const onHashChange = (): void => {
-      joinError.value = null;
-      setHash(location.hash);
-    };
-    window.addEventListener("hashchange", onHashChange);
-    return () => window.removeEventListener("hashchange", onHashChange);
-  }, []);
-
-  // The click doubles as the user gesture browsers require before autoplaying video.
-  const join = (): void => {
-    setJoining(true);
-    joinError.value = null;
-
-    // The server keeps handing out fresh tokens; reconnects use the latest.
-    let token = joinToken;
-    const refresh = (fresh: string | undefined): void => {
-      if (!fresh) return;
-      token = fresh;
-      replaceHashToken(fresh);
-    };
-
-    const client = connect(
-      `${location.protocol.replace("http", "ws")}//${location.host}/ws`,
-      () => client.send({ type: "hello", sessionId, ...(token ? { joinToken: token } : {}) }),
-      () => leave(EXPIRED_MESSAGE, false),
-    );
-    const timeout = window.setTimeout(() => {
-      client.close();
-      leave("The server didn't respond. Check your connection and try again.", true);
-    }, STATE_TIMEOUT_MS);
-
-    client.on("state", (msg) => {
-      window.clearTimeout(timeout);
-      if (serverOffset.value === 0) serverOffset.value = msg.serverMs - performance.now();
-      session.value = msg.session;
-    });
-    client.on("welcome", (msg) => {
-      selfId.value = msg.clientId;
-      refresh(msg.joinToken);
-    });
-    client.on("joinToken", (msg) => refresh(msg.joinToken));
-    client.on("presence", (msg) => {
-      presence.value = msg.members;
-    });
-
-    attachPlaylists(client);
-    wsClient.value = client;
-    const stopClockSync = startClockSync(client);
-
-    // Back to this screen (from joining or from the session view) with an explanation.
-    function leave(message: string, canRetry: boolean): void {
-      window.clearTimeout(timeout);
-      stopClockSync();
-      wsClient.value = null;
-      session.value = null;
-      presence.value = [];
-      selfId.value = null;
-      resetPlaylists();
-      joinError.value = { message, canRetry };
-      setJoining(false);
-    }
-  };
+  const busy = joining.value;
+  // The link's own room is on this screen already; the list offers the others.
+  const others = savedRooms.value.filter((r) => r.sessionId !== sessionId);
+  const showRooms = !sessionId || Boolean(error && !error.canRetry);
 
   return (
     <main class="grid min-h-dvh place-items-center bg-[radial-gradient(ellipse_at_top,--theme(--color-accent/12%),transparent_60%)] p-6">
@@ -115,7 +24,7 @@ export function JoinScreen() {
           <p class="text-muted">Watch YouTube together, in sync. Discord is the remote.</p>
         </div>
         {!sessionId ? (
-          <Alert>No session in this link. Use /join in Discord to get one.</Alert>
+          others.length === 0 && <Alert>No room in this link. Use /join in Discord to get one.</Alert>
         ) : error && !error.canRetry ? (
           <Alert>{error.message}</Alert>
         ) : (
@@ -125,8 +34,9 @@ export function JoinScreen() {
                 Joining as <strong class="font-semibold text-ink">{name}</strong>
               </p>
             )}
-            <Button variant="primary" size="lg" class="w-full" onClick={join} disabled={joining}>
-              {joining ? (
+            {/* The click doubles as the user gesture browsers require before autoplaying video. */}
+            <Button variant="primary" size="lg" class="w-full" onClick={() => joinRoom(sessionId, linkToken)} disabled={busy}>
+              {busy ? (
                 <>
                   <LoaderCircle class="size-5 animate-spin" /> Joining…
                 </>
@@ -145,8 +55,58 @@ export function JoinScreen() {
             )}
           </>
         )}
+        {showRooms && others.length > 0 && <YourRooms rooms={others} disabled={busy} />}
       </div>
     </main>
+  );
+}
+
+function YourRooms({ rooms, disabled }: { rooms: SavedRoom[]; disabled: boolean }) {
+  return (
+    <section class="w-full rounded-xl border border-line bg-surface p-4 text-left">
+      <h2 class="text-xs font-semibold tracking-wider text-muted uppercase">Your rooms</h2>
+      <ul class="-mx-2 mt-2 flex flex-col gap-0.5">
+        {rooms.map((room) => (
+          <RoomRow key={room.sessionId} room={room} disabled={disabled} />
+        ))}
+      </ul>
+      <p class="mt-3 text-xs text-muted">
+        For another room, use <code class="rounded bg-raised px-1 text-ink">/join</code> in its Discord channel.
+      </p>
+    </section>
+  );
+}
+
+function RoomRow({ room, disabled }: { room: SavedRoom; disabled: boolean }) {
+  const info = tokenInfo(room.token);
+  const channel = room.channelName ? `#${room.channelName}` : "Room";
+  const details = [info.guildName, isLive(room.token) ? `as ${info.name}` : "as guest"].filter(Boolean);
+  return (
+    <li class="group relative flex items-center gap-1 rounded-lg pr-1 hover:bg-raised">
+      <button
+        type="button"
+        class="flex min-w-0 flex-1 cursor-pointer items-center gap-3 rounded-lg px-2 py-2 text-left disabled:cursor-wait"
+        disabled={disabled}
+        onClick={() => openSavedRoom(room.sessionId)}
+      >
+        <span class="flex size-9 shrink-0 items-center justify-center rounded-md bg-raised text-muted group-hover:bg-surface">
+          <Hash class="size-4" />
+        </span>
+        <span class="min-w-0">
+          <span class="block truncate text-sm font-medium">{channel}</span>
+          <span class="block truncate text-xs text-muted">{details.join(" · ")}</span>
+        </span>
+        {/* The forget button takes its place on hover; on touch screens it sits beside it. */}
+        <span class="ml-auto shrink-0 pl-2 text-xs text-muted transition-opacity pointer-fine:group-focus-within:opacity-0 pointer-fine:group-hover:opacity-0">
+          {lastVisited(room.lastSeen)}
+        </span>
+      </button>
+      <div class={ROW_ACTIONS}>
+        <Button variant="ghost" size="sm" icon aria-label={`Forget ${channel}`} title="Forget this room" onClick={() => forgetRoom(room.sessionId)}>
+          <X class="size-4" />
+        </Button>
+      </div>
+    </li>
   );
 }
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { signJoinToken, verifyJoinToken } from "../src/joinToken.js";
+import { LINK_TTL_MS, signJoinToken, verifyJoinToken } from "../src/joinToken.js";
 
 const base = { sid: "session-123", gid: "guild-42", dn: "Alice ✨" };
 const expected = { sid: base.sid, gid: base.gid };
@@ -17,6 +17,21 @@ describe("joinToken", () => {
 
   it("returns the user id when the token carries one", () => {
     expect(verifyJoinToken(signJoinToken({ ...base, uid: "111" }), expected)).toEqual({ name: "Alice ✨", userId: "111" });
+  });
+
+  it("returns the server name when the token carries one", () => {
+    expect(verifyJoinToken(signJoinToken({ ...base, uid: "111", gn: "Night Owls" }), expected)).toEqual({
+      name: "Alice ✨",
+      userId: "111",
+      guildName: "Night Owls",
+    });
+  });
+
+  it("expires a link after an hour by default", () => {
+    const token = signJoinToken(base);
+    const exp = (JSON.parse(Buffer.from(token.split(".")[0]!, "base64url").toString("utf8")) as { exp: number }).exp;
+    expect(exp - Date.now()).toBeGreaterThan(LINK_TTL_MS - 5_000);
+    expect(exp - Date.now()).toBeLessThanOrEqual(LINK_TTL_MS);
   });
 
   it("rejects a tampered payload or signature", () => {
