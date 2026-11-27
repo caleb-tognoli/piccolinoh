@@ -10,9 +10,11 @@ import {
   progressBar,
   queueEtas,
   queueView,
+  statsView,
   type V2Message,
 } from "../src/bot/views.js";
 import { createSession, type Session } from "../src/watchtogether/session.js";
+import type { PersonalStats, ServerStats } from "../src/watchtogether/stats.js";
 import { track } from "./helpers.js";
 
 interface Node {
@@ -238,5 +240,79 @@ group("historyView", () => {
     const view = historyView(createSession("g"), 0);
     expect(texts(view)).toBe("Nothing has played yet.");
     expect(buttons(view)).toHaveLength(0);
+  });
+});
+
+group("statsView", () => {
+  const server: ServerStats = {
+    kind: "server",
+    period: "month",
+    plays: 12,
+    playedSec: 3 * 3600,
+    tracks: 9,
+    people: 3,
+    topTracks: [{ videoId: "a", title: "Song *A*", author: "Artist", plays: 4 }],
+    topArtists: [{ name: "Artist", plays: 7 }],
+    topDjs: [{ userId: "111", plays: 8, finishRate: 0.75 }],
+    topListeners: [{ userId: "222", listenedSec: 2 * 3600 }],
+  };
+
+  it("shows the server's totals and top lists, naming people by mention", () => {
+    const content = texts(statsView(server));
+    expect(content).toContain("**Server stats** · last 30 days");
+    expect(content).toContain("12 plays · 3 h of music · 9 tracks · 3 listeners");
+    expect(content).toContain("`1.` **Song \\*A\\*** — Artist · 4 plays");
+    expect(content).toContain("`1.` Artist · 7 plays");
+    expect(content).toContain("`1.` <@111> · 8 plays queued · 75% finished");
+    expect(content).toContain("`1.` <@222> · 2 h");
+  });
+
+  it("switches periods in place, and offers each clicker their own", () => {
+    const view = statsView(server);
+    expect(buttons(view).map((b) => [b.custom_id, b.disabled ?? false])).toEqual([
+      ["stats:p:week:server", false],
+      ["stats:p:month:server", true],
+      ["stats:p:year:server", false],
+      ["stats:p:all:server", false],
+      ["stats:me:month", false],
+    ]);
+  });
+
+  it("says when nothing played", () => {
+    const empty = { ...server, plays: 0, playedSec: 0, tracks: 0, people: 0, topTracks: [], topArtists: [], topDjs: [], topListeners: [] };
+    expect(texts(statsView({ ...empty, period: "week" }))).toBe("**Server stats** · last 7 days\nNothing played in the last 7 days.");
+    expect(texts(statsView({ ...empty, period: "all" }))).toContain("Nothing played here yet.");
+  });
+
+  const person: PersonalStats = {
+    kind: "person",
+    period: "year",
+    userId: "111",
+    optedOut: false,
+    listenedSec: 45 * 60,
+    heard: 10,
+    topTracks: [],
+    topArtists: [{ name: "Artist", plays: 10 }],
+    queued: 4,
+    finishRate: 0.5,
+    skips: 2,
+  };
+
+  it("shows one person's stats, with their own period buttons", () => {
+    const view = statsView(person);
+    const content = texts(view);
+    expect(content).toContain("**Stats for <@111>** · last 365 days");
+    expect(content).toContain("45 min listened · heard 10 plays · queued 4 plays · 50% finished · skipped 2 tracks");
+    expect(content).not.toContain("Top tracks");
+    expect(buttons(view).map((b) => b.custom_id)).toEqual([
+      "stats:p:week:111",
+      "stats:p:month:111",
+      "stats:p:year:111",
+      "stats:p:all:111",
+    ]);
+  });
+
+  it("notes when someone left stats with /privacy", () => {
+    expect(texts(statsView({ ...person, optedOut: true }))).toContain("Left out of stats with `/privacy`");
   });
 });

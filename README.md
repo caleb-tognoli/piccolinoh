@@ -59,6 +59,12 @@ id, which `/join` links now carry; anonymous guests aren't recorded.
 `/privacy count_me:False` leaves someone out of a server's log from then on;
 what was already recorded about them stays.
 
+`/stats` and the site's Stats card read it (`src/watchtogether/stats.ts`), per
+server across all its rooms, over the last 7, 30 or 365 days or all time. A
+play counts once it played 30 seconds or finished; the track playing now
+counts once it ends. The site gets names, never Discord ids: the bot looks
+them up in the server's members.
+
 ## Finding videos
 
 Lookups use [youtubei.js](https://github.com/LuanRT/YouTube.js), a client for
@@ -104,6 +110,7 @@ once most of the room has.
 | `/autoplay <enabled>` | When off, playback stops after each video |
 | `/playlist …` | The server's playlists (see below) |
 | `/privacy <count_me>` | Whether your listening and picks count in this server's stats (ephemeral) |
+| `/stats [member] [period]` | The server's top tracks, artists, DJs and listeners (public), or one person's (ephemeral), with period buttons |
 
 Queued tracks show who added them, in Discord and on the site.
 

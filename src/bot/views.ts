@@ -13,6 +13,16 @@ import {
 } from "discord.js";
 import type { Playlist, PlaylistSummary, PlaylistTrack } from "../watchtogether/playlists.js";
 import type { LastAction, Session, Track } from "../watchtogether/session.js";
+import {
+  formatListened,
+  isEmpty,
+  PERIOD_LABELS,
+  PERIODS,
+  type Period,
+  type Stats,
+  type TopArtist,
+  type TopTrack,
+} from "../watchtogether/stats.js";
 import { derivePosition } from "../watchtogether/timeline.js";
 
 const COLORS = {
@@ -32,6 +42,8 @@ export const ID = {
   /** One playlist's view: `playlist:<id>:<op>:<page>…`. */
   playlist: "playlist",
   playlists: "playlists",
+  /** `stats:p:<period>:<server|userId>` switches a card's period; `stats:me:<period>` shows the clicker's own. */
+  stats: "stats",
 } as const;
 
 export type PlayerOp = "toggle" | "skip" | "join";
@@ -460,6 +472,97 @@ export function deletePlaylistView(playlist: Playlist, page: number): V2Message 
         ),
       ),
   );
+}
+
+const PERIOD_BUTTONS: Record<Period, string> = { week: "Week", month: "Month", year: "Year", all: "All time" };
+
+function rankedLines(title: string, lines: string[]): string {
+  return [`**${title}**`, ...lines.map((line, i) => `\`${i + 1}.\` ${line}`)].join("\n");
+}
+
+function topTrackLines(tracks: TopTrack[]): string[] {
+  return tracks.map((t) => `**${esc(t.title)}** — ${esc(t.author)} · ${plural(t.plays, "play")}`);
+}
+
+function topArtistLines(artists: TopArtist[]): string[] {
+  return artists.map((a) => `${esc(a.name)} · ${plural(a.plays, "play")}`);
+}
+
+function percent(rate: number | undefined): string {
+  return rate === undefined ? "" : ` · ${Math.round(rate * 100)}% finished`;
+}
+
+/**
+ * A stats card: the server's (public) or one person's (private). Period buttons
+ * switch it in place; the server card also offers each clicker their own.
+ * People are mentions, which name them without pinging (replies send no pings).
+ */
+export function statsView(stats: Stats): V2Message {
+  const target = stats.kind === "server" ? "server" : stats.userId;
+  const container = new ContainerBuilder().setAccentColor(COLORS.list);
+  const period = PERIOD_LABELS[stats.period];
+  const sections: string[] = [];
+
+  if (stats.kind === "server") {
+    if (isEmpty(stats)) {
+      sections.push(`**Server stats** · ${period}\nNothing played ${stats.period === "all" ? "here yet" : `in the ${period}`}.`);
+    } else {
+      sections.push(
+        [
+          `**Server stats** · ${period}`,
+          `-# ${plural(stats.plays, "play")} · ${formatListened(stats.playedSec)} of music · ${plural(stats.tracks, "track")} · ${plural(stats.people, "listener")}`,
+        ].join("\n"),
+      );
+      if (stats.topTracks.length > 0) sections.push(rankedLines("Top tracks", topTrackLines(stats.topTracks)));
+      if (stats.topArtists.length > 0) sections.push(rankedLines("Top artists", topArtistLines(stats.topArtists)));
+      if (stats.topDjs.length > 0) {
+        sections.push(
+          rankedLines(
+            "Top DJs",
+            stats.topDjs.map((dj) => `<@${dj.userId}> · ${plural(dj.plays, "play")} queued${percent(dj.finishRate)}`),
+          ),
+        );
+      }
+      if (stats.topListeners.length > 0) {
+        sections.push(
+          rankedLines(
+            "Top listeners",
+            stats.topListeners.map((l) => `<@${l.userId}> · ${formatListened(l.listenedSec)}`),
+          ),
+        );
+      }
+    }
+  } else {
+    const who = `<@${stats.userId}>`;
+    if (isEmpty(stats)) {
+      sections.push(`**Stats for ${who}** · ${period}\nNothing recorded for ${who} ${stats.period === "all" ? "here yet" : `in the ${period}`}.`);
+    } else {
+      const queued =
+        stats.queued > 0 ? ` · queued ${plural(stats.queued, "play")}${percent(stats.finishRate)}` : "";
+      const skips = stats.skips > 0 ? ` · skipped ${plural(stats.skips, "track")}` : "";
+      sections.push(
+        [
+          `**Stats for ${who}** · ${period}`,
+          `-# ${formatListened(stats.listenedSec)} listened · heard ${plural(stats.heard, "play")}${queued}${skips}`,
+        ].join("\n"),
+      );
+      if (stats.topTracks.length > 0) sections.push(rankedLines("Top tracks", topTrackLines(stats.topTracks)));
+      if (stats.topArtists.length > 0) sections.push(rankedLines("Top artists", topArtistLines(stats.topArtists)));
+    }
+    if (stats.optedOut) {
+      sections.push("-# Left out of stats with `/privacy`: this is only what was recorded before.");
+    }
+  }
+
+  for (const section of sections) container.addTextDisplayComponents(text(section));
+  const buttons = PERIODS.map((p) =>
+    button(`${ID.stats}:p:${p}:${target}`, PERIOD_BUTTONS[p], p === stats.period ? ButtonStyle.Primary : ButtonStyle.Secondary).setDisabled(
+      p === stats.period,
+    ),
+  );
+  if (stats.kind === "server") buttons.push(button(`${ID.stats}:me:${stats.period}`, "👤 My stats"));
+  container.addActionRowComponents(row(...buttons));
+  return v2(container);
 }
 
 /** A private view's final state: just a line. */

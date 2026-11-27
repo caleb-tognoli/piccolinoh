@@ -69,7 +69,50 @@ export type PlaylistRequest =
   | { kind: "playlistsWith"; videoId: string }
   | { kind: "lookup"; query: string }
   | { kind: "enqueueVideo"; videoId: string; next: boolean; now?: boolean }
-  | { kind: "addCollection"; query: string; next: boolean; shuffle?: boolean; playlistId: number | null };
+  | { kind: "addCollection"; query: string; next: boolean; shuffle?: boolean; playlistId: number | null }
+  | { kind: "stats"; scope: "server" | "me"; period: StatsPeriod };
+
+export type StatsPeriod = "week" | "month" | "year" | "all";
+
+export interface StatsTrack {
+  videoId: string;
+  title: string;
+  author: string;
+  plays: number;
+}
+
+export interface StatsArtist {
+  name: string;
+  plays: number;
+}
+
+/** The guild's stats; people are named, never by Discord id. */
+export interface ServerStats {
+  kind: "server";
+  period: StatsPeriod;
+  plays: number;
+  playedSec: number;
+  tracks: number;
+  people: number;
+  topTracks: StatsTrack[];
+  topArtists: StatsArtist[];
+  topDjs: { name: string; plays: number; finishRate?: number }[];
+  topListeners: { name: string; listenedSec: number }[];
+}
+
+/** This browser's own stats. */
+export interface PersonalStats {
+  kind: "person";
+  period: StatsPeriod;
+  optedOut: boolean;
+  listenedSec: number;
+  heard: number;
+  topTracks: StatsTrack[];
+  topArtists: StatsArtist[];
+  queued: number;
+  finishRate?: number;
+  skips: number;
+}
 
 export interface PlaylistSummary {
   id: number;

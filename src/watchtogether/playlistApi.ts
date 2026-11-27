@@ -1,4 +1,4 @@
-// The site's requests: guild playlists and adding tracks (searches and links),
+// The site's requests: guild playlists, adding tracks (searches and links) and stats,
 // each answered with a reply. Only named browsers (a /join link with a Discord
 // id) may change anything. What browsers see of a playlist leaves out Discord ids.
 import { applyControl } from "./control.js";
@@ -31,6 +31,7 @@ import {
 } from "./playlists.js";
 import type { PlaylistRequest } from "./protocol.js";
 import { emitAction, type LastAction, plainTrack, type Session, type Track } from "./session.js";
+import { personalStats, serverStats, statsForBrowser, statsOpen } from "./stats.js";
 
 /** Who sent a request, from their socket. */
 export interface Caller {
@@ -176,6 +177,14 @@ export async function handlePlaylistRequest(
     if (!playlist) return fail("That playlist was deleted.");
     follow(playlist.id);
     return ok(playlistDetail(playlist));
+  }
+
+  if (request.kind === "stats") {
+    if (!statsOpen()) return fail("Stats aren't available right now.");
+    const { guildId } = caller.session;
+    if (request.scope === "server") return ok(await statsForBrowser(guildId, serverStats(guildId, request.period)));
+    if (!caller.userId) return fail("Open your /join link from Discord to see your own stats.");
+    return ok(await statsForBrowser(guildId, personalStats(guildId, caller.userId, request.period)));
   }
 
   const userId = caller.userId;

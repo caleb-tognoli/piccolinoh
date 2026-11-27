@@ -1,4 +1,4 @@
-// Button clicks on the player and on the private /queue, /history and /playlist views.
+// Button clicks on the player, on the private /queue, /history and /playlist views, and on /stats cards.
 // Clicks answer privately or by updating their own message; what they change
 // reaches the channel through the action log.
 import type { ButtonInteraction } from "discord.js";
@@ -7,6 +7,7 @@ import type { LastAction, Session } from "../watchtogether/session.js";
 import { ephemeral, joinReply, type Outcome, pause, person, queueReply, resume, skip, who } from "./commands.js";
 import { adoptPlayer, livePlayer } from "./player.js";
 import { onPlaylistClick, onPlaylistsClick } from "./playlists.js";
+import { onStatsClick } from "./stats.js";
 import { capitalize, describe, historyView, ID, type QueueOp, queueView, stalePlayerView } from "./views.js";
 
 type Click = ButtonInteraction<"cached">;
@@ -93,6 +94,8 @@ export function handleButton(click: Click, session: Session): Promise<unknown> {
       return onPlaylistClick(click, session, [op, ...args]);
     case ID.playlists:
       return onPlaylistsClick(click, op, args);
+    case ID.stats:
+      return onStatsClick(click, op, args);
     default:
       return Promise.resolve();
   }

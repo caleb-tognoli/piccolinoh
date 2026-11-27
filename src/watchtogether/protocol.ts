@@ -5,7 +5,7 @@ import { z } from "zod";
 // back on; turning autoplay off goes through the Discord bot. Named browsers
 // (a /join link carrying a Discord id) can also add tracks (searches and links)
 // and use the guild's playlists through requests, which get a reply; guests
-// can only look at playlists.
+// can only look at playlists and the server's stats.
 const browserControlSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("play") }),
   z.object({ kind: z.literal("pause") }),
@@ -49,6 +49,12 @@ export const requestSchema = z.discriminatedUnion("kind", [
     /** Queue it in random order (ignored when adding to a playlist). */
     shuffle: z.boolean().optional(),
     playlistId: id.nullable(),
+  }),
+  /** The guild's stats, or this browser's own (named browsers only), over a period. */
+  z.object({
+    kind: z.literal("stats"),
+    scope: z.enum(["server", "me"]),
+    period: z.enum(["week", "month", "year", "all"]),
   }),
 ]);
 export type PlaylistRequest = z.infer<typeof requestSchema>;

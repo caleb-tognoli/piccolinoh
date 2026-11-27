@@ -8,6 +8,7 @@ import { PlayerFrame } from "./components/PlayerFrame";
 import { Playlists } from "./components/Playlists";
 import { Sidebar } from "./components/Sidebar";
 import { ShortcutsHelp, useKeyboardShortcuts, useShortcutsDialog } from "./components/Shortcuts";
+import { Stats } from "./components/Stats";
 import { Toast } from "./components/Toast";
 import { fullscreen, session, theater } from "./store";
 import { cn } from "./ui/cn";
@@ -83,6 +84,7 @@ export function SessionView() {
             <NowPlaying />
             <Members />
             <Playlists />
+            <Stats />
           </div>
         </main>
         <Sidebar theater={wide} />

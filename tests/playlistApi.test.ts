@@ -9,6 +9,7 @@ import { applyControl } from "../src/watchtogether/control.js";
 import { LOOKUPS_PER_MINUTE, type LookupService, resetLookupLimits, setLookupService } from "../src/watchtogether/lookups.js";
 import { addTracks, findPlaylist, getPlaylist } from "../src/watchtogether/playlists.js";
 import { startServer } from "../src/watchtogether/server.js";
+import { setNameSource } from "../src/watchtogether/stats.js";
 import { onAction, type LastAction, type Session } from "../src/watchtogether/session.js";
 import { getOrCreateRoom, openStore, resetStore } from "../src/watchtogether/store.js";
 import { track } from "./helpers.js";
@@ -284,5 +285,52 @@ describe("adding from the site", () => {
     for (let i = 0; i < LOOKUPS_PER_MINUTE; i++) expect((await me.ask({ kind: "lookup", query: `q${i}` })).ok).toBe(true);
     expect((await me.ask({ kind: "lookup", query: "one more" })).error).toMatch(/Slow down/);
     expect((await guest.ask({ kind: "lookup", query: "hello" })).error).toMatch(/join link/);
+  });
+});
+
+describe("stats on the site", () => {
+  function play(addedBy: string, listeners: string[]): void {
+    const { lastInsertRowid } = db
+      .prepare(
+        `INSERT INTO plays (room_id, guild_id, video_id, title, author, duration_sec, added_by, started_at, ended_at, played_sec, outcome)
+         VALUES (?, 'g1', 'a', 'title a', 'author', 200, ?, ?, ?, 200, 'finished')`,
+      )
+      .run(session.id, addedBy, Date.now() - 60_000, Date.now());
+    for (const user of listeners) {
+      db.prepare("INSERT INTO play_listeners (play_id, user_id) VALUES (?, ?)").run(lastInsertRowid, user);
+    }
+  }
+
+  afterEach(() => setNameSource(async () => new Map()));
+
+  it("shows everyone the server's stats, with names and no Discord ids", async () => {
+    play("u1", ["u1", "u9"]);
+    setNameSource(async (_guild, ids) => new Map(ids.filter((id) => id === "u1").map((id) => [id, "Alice"])));
+    const guest = await join();
+    const reply = await guest.ask({ kind: "stats", scope: "server", period: "month" });
+    expect(reply).toMatchObject({
+      ok: true,
+      data: {
+        kind: "server",
+        plays: 1,
+        topTracks: [{ videoId: "a", plays: 1 }],
+        topDjs: [{ name: "Alice", plays: 1 }],
+        topListeners: [{ name: "Alice" }, { name: "someone who left" }],
+      },
+    });
+    expect(JSON.stringify(reply)).not.toMatch(/u1|u9/);
+  });
+
+  it("shows named browsers their own stats, and only them", async () => {
+    play("u2", ["u1"]);
+    const [named, guest] = await Promise.all([join(alice), join()]);
+    expect(await named.ask({ kind: "stats", scope: "me", period: "all" })).toMatchObject({
+      ok: true,
+      data: { kind: "person", heard: 1, listenedSec: 200, queued: 0, optedOut: false },
+    });
+    expect(await guest.ask({ kind: "stats", scope: "me", period: "all" })).toMatchObject({
+      ok: false,
+      error: "Open your /join link from Discord to see your own stats.",
+    });
   });
 });

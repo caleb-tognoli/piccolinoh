@@ -1,19 +1,44 @@
 import { Client, Events, GatewayIntentBits, MessageFlags } from "discord.js";
 import { config } from "../config.js";
 import { logger } from "../logger.js";
+import { setNameSource } from "../watchtogether/stats.js";
 import { closeRoom, forgetGuild, getOrCreateRoom, renameRoom, sessionsForGuild } from "../watchtogether/store.js";
 import { handleButton } from "./buttons.js";
 import { commands as basics } from "./commands.js";
 import { forgetLog, startActionLog } from "./log.js";
 import { forgetPlayer } from "./player.js";
 import { playlistCommand } from "./playlists.js";
+import { statsCommand } from "./stats.js";
 
-const commands = [...basics, playlistCommand];
+const commands = [...basics, playlistCommand, statsCommand];
+/** How long the site waits on Discord for the names in its stats. */
+const NAMES_TIMEOUT_MS = 5_000;
 const byName = new Map(commands.map((c) => [c.data.name, c]));
 
 export async function startBot(): Promise<Client> {
   const client = new Client({ intents: [GatewayIntentBits.Guilds] });
   startActionLog();
+  // The site's stats name people from the guild's members: cached ones, then
+  // one batched fetch. People who left the server don't come back.
+  setNameSource(async (guildId, userIds) => {
+    const names = new Map<string, string>();
+    const guild = client.guilds.cache.get(guildId);
+    if (!guild) return names;
+    const missing = userIds.filter((id) => {
+      const member = guild.members.cache.get(id);
+      if (member) names.set(id, member.displayName);
+      return !member;
+    });
+    if (missing.length > 0) {
+      try {
+        const fetched = await guild.members.fetch({ user: missing, time: NAMES_TIMEOUT_MS });
+        for (const member of fetched.values()) names.set(member.id, member.displayName);
+      } catch (err) {
+        logger.warn({ err, guildId }, "stats: couldn't fetch member names");
+      }
+    }
+    return names;
+  });
 
   client.once(Events.ClientReady, async (c) => {
     const data = commands.map((cmd) => cmd.data.toJSON());
