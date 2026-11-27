@@ -153,7 +153,7 @@ function GuestHint() {
 
 function ListRow({ playlist, editable }: { playlist: PlaylistSummary; editable: boolean }) {
   return (
-    <li class="group flex items-center gap-1 rounded-lg pr-1 hover:bg-raised">
+    <li class="group relative flex items-center gap-1 rounded-lg pr-1 hover:bg-raised">
       <button
         type="button"
         class="flex min-w-0 flex-1 cursor-pointer items-center gap-3 rounded-lg px-2 py-2 text-left"
@@ -405,8 +405,8 @@ function Tracks({ playlist, editable }: { playlist: PlaylistDetail; editable: bo
             <li
               key={track.videoId}
               class={cn(
-                "group flex items-center gap-1 rounded-lg py-1.5 pr-1 pl-0.5",
-                dragging ? "relative z-10 bg-raised shadow-lg ring-1 shadow-black/40 ring-line" : "hover:bg-raised",
+                "group relative flex items-center gap-1 rounded-lg py-1.5 pr-1 pl-0.5",
+                dragging ? "z-10 bg-raised shadow-lg ring-1 shadow-black/40 ring-line" : "hover:bg-raised",
                 drag && !dragging && "transition-transform duration-150",
               )}
               style={offset ? { transform: `translateY(${offset}px)` } : undefined}

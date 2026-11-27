@@ -23,6 +23,11 @@
   scrollbar-color: var(--color-line) transparent;
 }
 
+/* Behind a row's hover actions (ui/rowActions): fades from clear to the row's colour. */
+@utility row-fade {
+  background-image: linear-gradient(to right, transparent, var(--row-bg, var(--color-raised)) 1.5rem);
+}
+
 @keyframes fade-in {
   from {
     opacity: 0;
