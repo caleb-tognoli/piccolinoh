@@ -4,13 +4,17 @@ import { openDatabase } from "../src/db.js";
 import { setStatsOptOut } from "../src/watchtogether/plays.js";
 import {
   artistKey,
+  drawThrowbacks,
   formatListened,
   LEFT_NAME,
+  parseDate,
   personalStats,
   serverStats,
   setNameSource,
   statsForBrowser,
+  throwbackCandidates,
   topArtists,
+  weightedDraw,
 } from "../src/watchtogether/stats.js";
 import { getOrCreateRoom, openStore, resetStore } from "../src/watchtogether/store.js";
 
@@ -262,5 +266,89 @@ describe("formatListened", () => {
     expect(formatListened(3.46 * 3600)).toBe("3.5 h");
     expect(formatListened(3600)).toBe("1 h");
     expect(formatListened(123.4 * 3600)).toBe("123 h");
+  });
+});
+
+describe("throwbacks", () => {
+  /** Finished plays of a video on each of these days ago. */
+  function loved(video: string, ...daysAgo: number[]): void {
+    for (const d of daysAgo) play({ video, daysAgo: d });
+  }
+  const ids = (opts: Parameters<typeof throwbackCandidates>[1] = {}) =>
+    throwbackCandidates("g1", { nowMs: NOW, ...opts }).map((t) => t.videoId);
+
+  it("takes songs played on 3+ different days that the server hasn't played in 30 days", () => {
+    loved("old", 100, 90, 80);
+    loved("twoDays", 100, 90, 90.2); // two plays on one day
+    loved("recent", 100, 90, 80, 10); // played last week
+    loved("shortPlays", 100, 90);
+    play({ video: "shortPlays", daysAgo: 80, played: 10, outcome: "interrupted" }); // didn't count
+    play({ video: "playingNow", daysAgo: 0.01, outcome: null });
+    loved("playingNow", 100, 90, 80);
+    play({ video: "other", guild: "g2", daysAgo: 70 });
+    loved("other", 100, 90);
+    expect(ids()).toEqual(["old"]);
+  });
+
+  it("leaves out songs skipped more than a quarter of the time, and ones whose latest play failed to embed", () => {
+    loved("fine", 100, 90, 80);
+    play({ video: "fine", daysAgo: 70, played: 40, outcome: "skipped" }); // 1 of 4
+    loved("skippy", 100, 90, 80);
+    play({ video: "skippy", daysAgo: 70, played: 40, outcome: "skipped" });
+    play({ video: "skippy", daysAgo: 60, played: 40, outcome: "skipped" }); // 2 of 5
+    loved("gone", 100, 90, 80);
+    play({ video: "gone", daysAgo: 60, played: 0, outcome: "autoSkipped" });
+    loved("cameBack", 100, 90, 80);
+    play({ video: "cameBack", daysAgo: 70, played: 0, outcome: "autoSkipped" });
+    play({ video: "cameBack", daysAgo: 60 });
+    expect(ids().sort()).toEqual(["cameBack", "fine"]);
+  });
+
+  it("only counts plays before the given date toward qualifying", () => {
+    loved("thenAndNow", 300, 290, 200, 100, 90);
+    loved("lately", 200, 100, 90);
+    expect(ids().sort()).toEqual(["lately", "thenAndNow"]);
+    expect(ids({ beforeMs: NOW - 150 * DAY })).toEqual(["thenAndNow"]);
+    expect(ids({ beforeMs: NOW - 250 * DAY })).toEqual([]);
+    loved("thenAndNow", 280);
+    expect(ids({ beforeMs: NOW - 250 * DAY })).toEqual(["thenAndNow"]);
+  });
+
+  it("orders by days played, with the newest title and length", () => {
+    loved("a", 100, 90, 80);
+    loved("b", 100, 90, 80, 70);
+    play({ video: "a", daysAgo: 60, title: "a (renamed)" });
+    expect(throwbackCandidates("g1", { nowMs: NOW })).toEqual([
+      { videoId: "a", title: "a (renamed)", author: "Artist", durationSec: 200, days: 4 },
+      { videoId: "b", title: "title b", author: "Artist", durationSec: 200, days: 4 },
+    ]);
+  });
+
+  it("draws up to count of them, leaving out what's queued or playing", () => {
+    for (const v of ["a", "b", "c", "d"]) loved(v, 100, 90, 80);
+    const drawn = drawThrowbacks("g1", 2, { nowMs: NOW, exclude: ["a"] }).map((t) => t.videoId);
+    expect(drawn).toHaveLength(2);
+    expect(drawn).not.toContain("a");
+    expect(drawThrowbacks("g1", 10, { nowMs: NOW, exclude: ["a", "b"] }).map((t) => t.videoId).sort()).toEqual(["c", "d"]);
+  });
+
+  it("weights the draw: heavier items come first more often", () => {
+    let seed = 1;
+    const random = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+    const items = [{ id: "light", w: 1 }, { id: "heavy", w: 9 }];
+    let heavyFirst = 0;
+    for (let i = 0; i < 1000; i++) if (weightedDraw(items, (x) => x.w, 1, random)[0]!.id === "heavy") heavyFirst++;
+    expect(heavyFirst).toBeGreaterThan(850);
+    expect(weightedDraw(items, (x) => x.w, 5, random)).toHaveLength(2);
+    expect(weightedDraw(items, (x) => x.w, 0, random)).toEqual([]);
+  });
+
+  it("reads typed dates as the start of that year, month or day in UTC", () => {
+    expect(parseDate("2026")).toBe(Date.UTC(2026, 0, 1));
+    expect(parseDate("2026-03")).toBe(Date.UTC(2026, 2, 1));
+    expect(parseDate(" 2026/3/15 ")).toBe(Date.UTC(2026, 2, 15));
+    for (const bad of ["march", "2026-13", "2026-02-30", "26-03", "2026-03-15T10:00", ""]) {
+      expect(parseDate(bad)).toBeUndefined();
+    }
   });
 });

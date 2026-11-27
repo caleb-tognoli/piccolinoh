@@ -117,6 +117,15 @@ newest releases from this or last year, followed by the artist page's
 "Top songs" list (ranked by current plays, so new hits sit next to classics),
 with each song listed once.
 
+`/throwback [count] [before]` digs into the play log (`src/watchtogether/stats.ts`)
+for songs this server loved: played (30 s or more, or to the end) on at least 3
+different days, skipped at most a quarter of the times they finished or were
+skipped, and not played anywhere in the server for 30 days. It queues up to
+`count` of them (default 50, max 100), drawn at random with songs played on
+more days likelier, leaving out what's already queued or playing and songs
+whose latest play failed to embed. `before` (`2026`, `2026-03` or `2026-03-15`,
+UTC) only counts plays before that date, for what the server loved back then.
+
 If a queued video still refuses to embed, browsers report it and the bot skips it
 once most of the room has.
 
@@ -128,6 +137,7 @@ once most of the room has.
 | `/play <query>` | Queue videos |
 | `/playnext <query>` | Queue videos at the front of the queue |
 | `/thisis <artist> [count]` | Queue an artist's newest and most popular songs |
+| `/throwback [count] [before]` | Queue songs this server loved but hasn't played in a while (see below) |
 | `/pause`, `/resume`, `/skip` | Transport controls |
 | `/seek <time>` | Jump to `1:23` or `83`, or `+30` / `-10` from here |
 | `/np` | Bring the player to the bottom of this channel |

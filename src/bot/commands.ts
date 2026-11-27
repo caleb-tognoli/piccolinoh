@@ -10,6 +10,13 @@ import { signJoinToken } from "../joinToken.js";
 import { applyControl, type ControlOptions, setAutoplay } from "../watchtogether/control.js";
 import { isStatsOptedOut, setStatsOptOut } from "../watchtogether/plays.js";
 import type { LastAction, Person, Session } from "../watchtogether/session.js";
+import {
+  drawThrowbacks,
+  parseDate,
+  statsOpen,
+  THROWBACK_MIN_DAYS,
+  THROWBACK_REST_DAYS,
+} from "../watchtogether/stats.js";
 import { derivePosition } from "../watchtogether/timeline.js";
 import { adoptPlayer, postPlayer } from "./player.js";
 import { type ResolveResult, resolveArtist, resolveInput } from "./resolver.js";
@@ -168,6 +175,33 @@ async function enqueue(
   return playerBelow(interaction, session, interaction.editReply(lineReply(action)));
 }
 
+const THROWBACK_DEFAULT_COUNT = 50;
+const THROWBACK_MAX_COUNT = 100;
+
+/** Queues songs the server loved and hasn't played in a while, from the play log. */
+async function throwback(interaction: Interaction, session: Session): Promise<unknown> {
+  if (!statsOpen()) return interaction.reply(ephemeral("Throwbacks aren't available right now."));
+  const before = interaction.options.getString("before");
+  const beforeMs = before ? parseDate(before) : undefined;
+  if (before && beforeMs === undefined) {
+    return interaction.reply(ephemeral(`Couldn't read \`${before}\` as a date. Try 2026, 2026-03 or 2026-03-15.`));
+  }
+  const count = interaction.options.getInteger("count") ?? THROWBACK_DEFAULT_COUNT;
+  const exclude = [...(session.current ? [session.current.videoId] : []), ...session.queue.map((t) => t.videoId)];
+  const picked = drawThrowbacks(session.guildId, count, { ...(beforeMs === undefined ? {} : { beforeMs }), exclude });
+  if (picked.length === 0) return interaction.reply(ephemeral(noThrowbacks(before ?? undefined)));
+  await interaction.deferReply();
+  const tracks = picked.map(({ videoId, title, author, durationSec }) => ({ videoId, title, author, durationSec }));
+  return enqueue(interaction, session, { ok: true, tracks, playlistName: "Throwbacks" });
+}
+
+export function noThrowbacks(before?: string): string {
+  return (
+    `No throwbacks${before ? ` from before ${before.trim()}` : ""} yet. A song becomes one once this server has played it ` +
+    `on ${THROWBACK_MIN_DAYS} different days, rarely skipped, and not in the last ${THROWBACK_REST_DAYS} days.`
+  );
+}
+
 export const commands: Command[] = [
   {
     data: slash("join", "Get your personal link to this server's watch session"),
@@ -207,6 +241,20 @@ export const commands: Command[] = [
       const count = interaction.options.getInteger("count") ?? THISIS_DEFAULT_COUNT;
       return enqueue(interaction, session, await resolveArtist(artist, count));
     },
+  },
+  {
+    data: slash("throwback", "Queue songs this server loved but hasn't played in a while")
+      .addIntegerOption((o) =>
+        o
+          .setName("count")
+          .setDescription(`How many songs (default ${THROWBACK_DEFAULT_COUNT})`)
+          .setMinValue(1)
+          .setMaxValue(THROWBACK_MAX_COUNT),
+      )
+      .addStringOption((o) =>
+        o.setName("before").setDescription("Only songs loved before this date, e.g. 2026, 2026-03 or 2026-03-15"),
+      ),
+    execute: (interaction, session) => throwback(interaction, session),
   },
   {
     data: slash("pause", "Pause playback"),

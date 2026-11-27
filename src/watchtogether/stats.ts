@@ -261,6 +261,95 @@ export function personalStats(guildId: string, userId: string, period: Period, n
   };
 }
 
+// Throwbacks: songs the server loved and hasn't played in a while, for
+// /throwback. A song qualifies when it was played (counted) on enough different
+// days, rarely skipped, and nobody in the server has played it lately. A song
+// whose latest play failed to embed is left out: the video is likely gone.
+
+/** Nobody in the server has played a throwback for at least this long. */
+export const THROWBACK_REST_DAYS = 30;
+/** A throwback was played (counted) on at least this many different days (UTC). */
+export const THROWBACK_MIN_DAYS = 3;
+/** And skipped at most this share of the times it finished or was skipped. */
+export const THROWBACK_MAX_SKIPPED = 0.25;
+
+export interface Throwback {
+  videoId: string;
+  title: string;
+  author: string;
+  durationSec: number;
+  /** Different days it was played on, the weight of its draw. */
+  days: number;
+}
+
+/**
+ * Every song that qualifies, most days first. Only plays before `beforeMs`
+ * count toward qualifying (default: all of them); the rest period always
+ * counts every play, the one playing now included.
+ */
+export function throwbackCandidates(guildId: string, opts: { beforeMs?: number; nowMs?: number } = {}): Throwback[] {
+  const nowMs = opts.nowMs ?? Date.now();
+  const rows = database()
+    .prepare(
+      `WITH g AS (SELECT * FROM plays WHERE guild_id = ?),
+       latest AS (SELECT video_id, outcome FROM g WHERE id IN (SELECT MAX(id) FROM g WHERE ended_at IS NOT NULL GROUP BY video_id))
+       SELECT video_id, title, author, duration_sec, MAX(id) AS newest,
+              COUNT(DISTINCT CASE WHEN ${COUNTED} THEN date(started_at / 1000, 'unixepoch') END) AS days,
+              SUM(outcome = 'finished') AS finished, SUM(outcome = 'skipped') AS skipped
+       FROM g
+       WHERE ended_at IS NOT NULL AND started_at < ?
+         AND video_id NOT IN (SELECT video_id FROM g WHERE started_at >= ?)
+         AND video_id NOT IN (SELECT video_id FROM latest WHERE outcome = 'autoSkipped')
+       GROUP BY video_id
+       HAVING days >= ${THROWBACK_MIN_DAYS} AND skipped <= ${THROWBACK_MAX_SKIPPED} * (finished + skipped)
+       ORDER BY days DESC, newest DESC`,
+    )
+    .all(guildId, opts.beforeMs ?? Number.MAX_SAFE_INTEGER, nowMs - THROWBACK_REST_DAYS * 86_400_000) as {
+    video_id: string;
+    title: string;
+    author: string;
+    duration_sec: number;
+    days: number;
+  }[];
+  return rows.map((r) => ({ videoId: r.video_id, title: r.title, author: r.author, durationSec: r.duration_sec, days: r.days }));
+}
+
+/**
+ * Up to `count` throwbacks, drawn at random with songs played on more days
+ * likelier, in the order drawn. Songs in `exclude` (queued or playing) are left out.
+ */
+export function drawThrowbacks(
+  guildId: string,
+  count: number,
+  opts: { beforeMs?: number; exclude?: Iterable<string>; nowMs?: number; random?: () => number } = {},
+): Throwback[] {
+  const exclude = new Set(opts.exclude);
+  const candidates = throwbackCandidates(guildId, opts).filter((t) => !exclude.has(t.videoId));
+  return weightedDraw(candidates, (t) => t.days, count, opts.random);
+}
+
+/** A weighted random order without repeats (Efraimidis–Spirakis): each item's key is u^(1/weight). */
+export function weightedDraw<T>(items: T[], weight: (item: T) => number, count: number, random = Math.random): T[] {
+  return items
+    .map((item) => ({ item, key: random() ** (1 / Math.max(weight(item), 1e-9)) }))
+    .sort((a, b) => b.key - a.key)
+    .slice(0, Math.max(0, count))
+    .map((k) => k.item);
+}
+
+/**
+ * A typed date: `2026`, `2026-03` or `2026-03-15` (also with `/`), as the
+ * start of that year, month or day in UTC, in ms. Undefined when it isn't one.
+ */
+export function parseDate(text: string): number | undefined {
+  const m = /^\s*(\d{4})(?:[-/](\d{1,2})(?:[-/](\d{1,2}))?)?\s*$/.exec(text);
+  if (!m) return undefined;
+  const [year, month, day] = [Number(m[1]), m[2] ? Number(m[2]) : 1, m[3] ? Number(m[3]) : 1];
+  const ms = Date.UTC(year, month - 1, day);
+  const d = new Date(ms);
+  return d.getUTCFullYear() === year && d.getUTCMonth() === month - 1 && d.getUTCDate() === day ? ms : undefined;
+}
+
 /** Whether a stats summary has anything in it. */
 export function isEmpty(stats: Stats): boolean {
   return stats.kind === "server"
