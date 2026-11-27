@@ -294,10 +294,11 @@ function listHeader(prefix: string, page: number, lines: string[]): SectionBuild
     .setButtonAccessory(button(`${prefix}:page:${page}:refresh`, "↻"));
 }
 
-/** Their total length; "1:02:03+" when some lengths aren't known yet. */
-function totalDuration(tracks: { durationSec: number }[]): string {
-  const total = formatDuration(tracks.reduce((sum, t) => sum + t.durationSec, 0));
-  return tracks.some((t) => t.durationSec <= 0) ? `${total}+` : total;
+/** Their total length; "1:02:03+" when some lengths aren't known yet, a dash when none are. */
+export function totalDuration(tracks: { durationSec: number }[]): string {
+  const known = tracks.reduce((sum, t) => sum + Math.max(0, t.durationSec), 0);
+  if (!tracks.some((t) => t.durationSec <= 0)) return formatDuration(known);
+  return known > 0 ? `${formatDuration(known)}+` : formatLength(0);
 }
 
 /**

@@ -1,7 +1,8 @@
 import type { DatabaseSync } from "node:sqlite";
 import type { WebSocket } from "ws";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { queueEtas } from "../src/bot/views.js";
+import { queueEtas, totalDuration } from "../src/bot/views.js";
+import { formatTotal } from "../web/src/lib/format.js";
 import { openDatabase } from "../src/db.js";
 import { applyControl, learnLength } from "../src/watchtogether/control.js";
 import { info } from "../src/watchtogether/media.js";
@@ -84,5 +85,15 @@ describe("tracks whose length isn't known", () => {
     applyControl(session, { kind: "seek", toSec: 500 });
     expect(Math.round((Date.now() - session.current!.startedAtServerMs) / 1000)).toBe(500);
     expect(queueEtas(session)).toBeUndefined();
+  });
+});
+
+describe("total lengths with unknown tracks", () => {
+  it("add a + when some are known, and show a dash when none are", () => {
+    for (const total of [totalDuration, formatTotal]) {
+      expect(total([{ durationSec: 60 }, { durationSec: 30 }])).toBe("1:30");
+      expect(total([{ durationSec: 60 }, { durationSec: 0 }])).toBe("1:00+");
+      expect(total([{ durationSec: 0 }])).toBe("–:––");
+    }
   });
 });
