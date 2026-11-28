@@ -9,6 +9,8 @@ export type ControlAction =
   | { kind: "pause" }
   | { kind: "skip" }
   | { kind: "seek"; toSec: number }
+  /** Jumps past the SponsorBlock segment starting at `startSec`, when the room is inside it. */
+  | { kind: "skipSegment"; startSec: number }
   | { kind: "enqueue"; tracks: Track[]; /** Put the tracks at the front of the queue instead of the end. */ next?: boolean }
   | { kind: "remove"; index: number }
   | { kind: "restore"; videoId: string }
@@ -19,6 +21,12 @@ export type ControlAction =
   | { kind: "relive"; tracks: Track[]; startMs: number }
   /** Puts back what the latest replay replaced, while it still can. */
   | { kind: "unrelive" };
+
+/**
+ * How far before a segment a skip still counts: the button a browser clicked
+ * may have shown on a clock a little ahead of the server's.
+ */
+export const SEGMENT_SKIP_LEEWAY_SEC = 1;
 
 /** How long a removed track can be put back with "restore". */
 export const RESTORE_WINDOW_MS = 30_000;
@@ -116,6 +124,19 @@ export function applyControl(
       else current.startedAtServerMs = Date.now() - toSec * 1000;
       timelineChanged(session);
       note = { kind: "seek", title: current.title, toSec, ...by };
+      break;
+    }
+    case "skipSegment": {
+      const segment = current?.segments?.find((s) => s.startSec === action.startSec);
+      if (!current || !segment) return;
+      // A stale click (the room already moved on, or someone skipped it first) does nothing.
+      const at = derivePosition(session);
+      if (at < segment.startSec - SEGMENT_SKIP_LEEWAY_SEC || at >= segment.endSec) return;
+      const toSec = current.durationSec > 0 ? Math.min(segment.endSec, current.durationSec) : segment.endSec;
+      if (current.pausedAtPositionSec != null) current.pausedAtPositionSec = toSec;
+      else current.startedAtServerMs = Date.now() - toSec * 1000;
+      timelineChanged(session);
+      note = { kind: "skipSegment", title: current.title, segment: segment.kind, ...by };
       break;
     }
     case "enqueue": {

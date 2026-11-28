@@ -11,6 +11,7 @@ import { getPlaylist, onPlaylistChange, playlistsOpen } from "./playlists.js";
 import type { LookupEntry } from "./lookups.js";
 import { membership } from "./members.js";
 import { recordListener, setViewerSource } from "./plays.js";
+import { ensureSegments } from "./segments.js";
 import { clientMessageSchema } from "./protocol.js";
 import { onSessionChange, serializeForClient, type Session } from "./session.js";
 import { getSession, sessionsForGuild } from "./store.js";
@@ -114,8 +115,9 @@ export function attachSocket(ws: WebSocket): void {
     // canEdit: playlists (and adding tracks) need a Discord id.
     send(ws, { type: "welcome", clientId: id, canEdit: Boolean(who?.userId), ...(fresh ? { joinToken: fresh() } : {}) });
     if (fresh) refreshTimer = setInterval(() => send(ws, { type: "joinToken", joinToken: fresh() }), TOKEN_REFRESH_MS);
-    // A room restored after a restart has no chapters yet; known ones go in this state.
+    // A room restored after a restart has no chapters or segments yet; known ones go in this state.
     ensureChapters(room);
+    ensureSegments(room);
     send(ws, stateMessage(room));
     send(ws, playlistsMessage(room));
     broadcastPresence(room);

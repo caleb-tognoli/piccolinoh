@@ -4,6 +4,7 @@ import { fullscreen, session, STAGE_ID, toggleFullscreen, wsClient } from "../st
 import { cn } from "../ui/cn";
 import { EmptyStage } from "./EmptyStage";
 import { NowPlaying } from "./NowPlaying";
+import { SkipSegment } from "./SkipSegment";
 import { Toast } from "./Toast";
 import { UpNext } from "./UpNext";
 
@@ -115,7 +116,12 @@ export function PlayerFrame({ theater }: { theater?: boolean }) {
       {/* One player per source (YouTube, SoundCloud, Vimeo), each filling the stage. */}
       <div ref={containerRef}></div>
       <EmptyStage />
-      <UpNext />
+      {/* The corner cards, stacked; --lift: the fullscreen controls, which they sit above while they show
+          (and over their gradient, so the skip button stays clickable). */}
+      <div class="pointer-events-none absolute z-10 right-2 bottom-2 flex -translate-y-(--lift) flex-col items-end gap-2 transition-transform duration-300 sm:right-4 sm:bottom-4">
+        <SkipSegment />
+        <UpNext />
+      </div>
       {controls.on && hasTrack && (
         <div
           ref={controls.overlayRef}

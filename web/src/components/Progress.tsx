@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { chapterIndexAt } from "../lib/chapters";
+import { SEGMENT_TITLES, segmentAt } from "../lib/segments";
 import { formatLength, formatSec } from "../lib/format";
 import { trackPosition } from "../net";
 import type { Chapter, CurrentTrack } from "../protocol";
@@ -99,9 +100,13 @@ export function Progress({ track }: { track: CurrentTrack }) {
   const tipRef = useRef<HTMLDivElement>(null);
   const [tipHalf, setTipHalf] = useState(0);
   const tipTitle = chapters?.[pointerIndex]?.title;
+  // SponsorBlock segments (the skip button's), tinted on the bar.
+  const skippable = duration > 0 ? track.segments?.filter((s) => s.startSec < duration) : undefined;
+  const pointerSegment = pointerSec != null ? segmentAt(skippable, pointerSec) : undefined;
+  const tipKind = pointerSegment && SEGMENT_TITLES[pointerSegment.kind];
   useLayoutEffect(() => {
     if (tipRef.current) setTipHalf(tipRef.current.offsetWidth / 2);
-  }, [tipTitle, pointerSec != null]);
+  }, [tipTitle, tipKind, pointerSec != null]);
 
   const pctOf = (sec: number): number => (duration > 0 ? (sec / duration) * 100 : 0);
   const fill = (sec: number, start: number, end: number): string =>
@@ -180,6 +185,14 @@ export function Progress({ track }: { track: CurrentTrack }) {
               <div class="absolute inset-y-0 left-0 rounded-full bg-accent" style={{ width: fill(position, start, end) }} />
             </div>
           ))}
+          {skippable?.map((s) => (
+            <div
+              key={s.startSec}
+              data-testid="progress-skippable"
+              class="pointer-events-none absolute top-1/2 h-1 -translate-y-1/2 rounded-full bg-warning/70 transition-[height] group-hover:h-1.5"
+              style={{ left: `${pctOf(s.startSec)}%`, width: `${pctOf(Math.min(s.endSec, duration) - s.startSec)}%` }}
+            />
+          ))}
         </div>
         <div
           class={cn(
@@ -195,6 +208,7 @@ export function Progress({ track }: { track: CurrentTrack }) {
             style={{ left: `clamp(${tipHalf}px, ${pctOf(pointerSec)}%, calc(100% - ${tipHalf}px))` }}
           >
             {tipTitle && <span class="max-w-full truncate font-medium">{tipTitle}</span>}
+            {tipKind && <span class="max-w-full truncate font-medium text-warning">{tipKind}</span>}
             <span class="tabular-nums">{formatSec(pointerSec)}</span>
           </div>
         )}

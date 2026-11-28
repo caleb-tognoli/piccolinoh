@@ -65,11 +65,21 @@ export interface CurrentTrack extends Track {
   pausedAtPositionSec?: number;
   /** At least two, the first at 0; absent until looked up, or when the video has none. */
   chapters?: Chapter[];
+  /** SponsorBlock segments the room can skip, in order; absent until looked up, or when it has none. */
+  segments?: Segment[];
 }
 
 export interface Chapter {
   title: string;
   startSec: number;
+}
+
+export type SegmentKind = "nonMusic" | "intro" | "outro" | "sponsor" | "promo";
+
+export interface Segment {
+  kind: SegmentKind;
+  startSec: number;
+  endSec: number;
 }
 
 export interface SerializedSession {
@@ -91,6 +101,7 @@ export type ControlAction =
   | { kind: "pause" }
   | { kind: "skip" }
   | { kind: "seek"; toSec: number }
+  | { kind: "skipSegment"; startSec: number }
   | { kind: "remove"; index: number }
   | { kind: "restore"; videoId: string }
   | { kind: "reorder"; from: number; to: number }

@@ -54,6 +54,8 @@ export interface CurrentTrack extends Track {
   pausedAtPositionSec?: number;
   /** The video's chapters, once looked up (chapters.ts); only the playing track has them. */
   chapters?: Chapter[];
+  /** Its SponsorBlock segments the site offers to skip, once looked up (segments.ts). */
+  segments?: Segment[];
 }
 
 /** A YouTube chapter: where it starts and its title. */
@@ -62,9 +64,20 @@ export interface Chapter {
   startSec: number;
 }
 
-/** The current track as a queue or history entry: no playback state or chapters. */
+/** The kinds of SponsorBlock segment the site offers to skip. */
+export const SEGMENT_KINDS = ["nonMusic", "intro", "outro", "sponsor", "promo"] as const;
+export type SegmentKind = (typeof SEGMENT_KINDS)[number];
+
+/** A stretch of a video the room may skip: in order, never overlapping. */
+export interface Segment {
+  kind: SegmentKind;
+  startSec: number;
+  endSec: number;
+}
+
+/** The current track as a queue or history entry: no playback state, chapters or segments. */
 export function plainTrack(current: CurrentTrack): Track {
-  const { startedAtServerMs: _s, pausedAtPositionSec: _p, chapters: _c, ...track } = current;
+  const { startedAtServerMs: _s, pausedAtPositionSec: _p, chapters: _c, segments: _g, ...track } = current;
   return track;
 }
 
@@ -115,6 +128,8 @@ export type LastAction = { by?: string } & (
   | { kind: "remove" | "restore"; title: string }
   | { kind: "reorder"; title: string; to: number }
   | { kind: "seek"; title: string; toSec: number }
+  /** Jumped past a SponsorBlock segment with the site's skip button. */
+  | { kind: "skipSegment"; title: string; segment: SegmentKind }
   | { kind: "clear" | "shuffle"; count: number }
   /** A shuffle or clear taken back from the site; `count` is how many tracks it touched. */
   | { kind: "undo"; undid: "clear" | "shuffle"; count: number }

@@ -11,7 +11,7 @@ const MIN_DURATION_SEC = 30;
 const TICK_MS = 250;
 
 /**
- * A "Up next" card in the player's corner for the last seconds of a video, so the room knows
+ * A "Up next" card in the player's corner (PlayerFrame places it) for the last seconds of a video, so the room knows
  * what's coming. Only when the queue will really advance: autoplay on, something queued, playing.
  */
 export function UpNext() {
@@ -41,9 +41,9 @@ export function UpNext() {
     <div
       aria-hidden={!show}
       class={cn(
-        "pointer-events-none absolute right-2 bottom-2 flex w-56 items-center gap-2.5 rounded-lg border border-line bg-bg/85 p-2 shadow-xl shadow-black/50 backdrop-blur-sm transition duration-300 sm:right-4 sm:bottom-4 sm:w-72 sm:gap-3",
-        // --lift: the stage's fullscreen controls, which this sits above while they show.
-        show ? "-translate-y-(--lift) opacity-100" : "translate-y-[calc(0.5rem-var(--lift))] opacity-0",
+        "pointer-events-none flex w-56 items-center gap-2.5 rounded-lg border border-line bg-bg/85 p-2 shadow-xl shadow-black/50 backdrop-blur-sm transition duration-300 sm:w-72 sm:gap-3",
+        // Hidden, it takes no room, so the skip button above it keeps the corner.
+        show ? "translate-y-0 opacity-100" : "absolute right-0 bottom-0 translate-y-2 opacity-0",
       )}
     >
       <Thumbnail videoId={next.videoId} class="w-16 sm:w-24" />

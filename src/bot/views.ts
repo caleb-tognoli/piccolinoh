@@ -13,7 +13,7 @@ import {
 } from "discord.js";
 import type { Playlist, PlaylistSummary, PlaylistTrack } from "../watchtogether/playlists.js";
 import { pageUrl, thumbUrl } from "../watchtogether/media.js";
-import type { LastAction, Session, Track } from "../watchtogether/session.js";
+import type { LastAction, SegmentKind, Session, Track } from "../watchtogether/session.js";
 import {
   formatListened,
   isEmpty,
@@ -101,6 +101,15 @@ function v2(container: ContainerBuilder): V2Message {
   return { components: [container], flags: MessageFlags.IsComponentsV2 };
 }
 
+/** A skipped SponsorBlock segment, as in "skipped the intro of **A**". */
+const SEGMENT_NAMES: Record<SegmentKind, string> = {
+  nonMusic: "non-music part",
+  intro: "intro",
+  outro: "outro",
+  sponsor: "sponsor read",
+  promo: "self-promo",
+};
+
 /** An action as a phrase starting with its verb ("skipped **A**"), without who did it. */
 export function describe(action: LastAction): string {
   switch (action.kind) {
@@ -145,6 +154,8 @@ export function describe(action: LastAction): string {
       return `moved **${esc(action.title)}** to #${action.to}`;
     case "seek":
       return `jumped to ${formatDuration(action.toSec)} in **${esc(action.title)}**`;
+    case "skipSegment":
+      return `skipped the ${SEGMENT_NAMES[action.segment]} of **${esc(action.title)}**`;
     case "clear":
       return `cleared ${action.count} track${action.count === 1 ? "" : "s"}`;
     case "shuffle":

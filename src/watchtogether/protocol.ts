@@ -12,6 +12,7 @@ const browserControlSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("pause") }),
   z.object({ kind: z.literal("skip") }),
   z.object({ kind: z.literal("seek"), toSec: z.number().min(0) }),
+  z.object({ kind: z.literal("skipSegment"), startSec: z.number().min(0) }),
   z.object({ kind: z.literal("remove"), index: z.number().int().min(0) }),
   z.object({ kind: z.literal("restore"), videoId: z.string().min(1).max(64) }),
   z.object({ kind: z.literal("reorder"), from: z.number().int().min(0), to: z.number().int().min(0) }),

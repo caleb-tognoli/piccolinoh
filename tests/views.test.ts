@@ -88,6 +88,8 @@ group("formatting", () => {
       "queued 3 tracks from **Mix** to play next",
     );
     expect(describe({ kind: "shuffle", count: 7 })).toBe("shuffled 7 tracks");
+    expect(describe({ kind: "skipSegment", title: "A", segment: "intro" })).toBe("skipped the intro of **A**");
+    expect(describe({ kind: "skipSegment", title: "A", segment: "nonMusic" })).toBe("skipped the non-music part of **A**");
     expect(logLine("skipped **A**", "Ca_leb")).toBe("-# Ca\\_leb skipped **A**");
     expect(logLine("queue finished")).toBe("-# Queue finished");
   });

@@ -7,11 +7,13 @@ import { logger } from "./logger.js";
 import { setChapterSource } from "./watchtogether/chapters.js";
 import { setCommandService } from "./watchtogether/commandService.js";
 import { setLookupService } from "./watchtogether/lookups.js";
+import { setSegmentSource } from "./watchtogether/segments.js";
 import { startServer } from "./watchtogether/server.js";
 import { closeStore, openStore } from "./watchtogether/store.js";
 import { startBot } from "./bot/index.js";
 import { botLookups } from "./bot/lookups.js";
 import { siteCommands } from "./bot/siteCommands.js";
+import { getSegments } from "./bot/sponsorblock.js";
 import { getChapters } from "./bot/youtube.js";
 
 process.on("unhandledRejection", (reason) => {
@@ -47,6 +49,8 @@ setLookupService(botLookups);
 setCommandService(siteCommands);
 // Chapters for the site's progress bar come from YouTube too.
 setChapterSource(getChapters);
+// The site's skip button for intros, sponsor reads and the like.
+setSegmentSource((videoId) => getSegments(videoId));
 try {
   await startServer(config.HTTP_PORT);
 } catch (err) {

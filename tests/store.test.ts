@@ -134,6 +134,17 @@ describe("persistence", () => {
     expect(after.advanceTimer).toBeUndefined();
   });
 
+  it("doesn't save segments", () => {
+    vi.useFakeTimers();
+    const session = getOrCreateRoom("g1", "g1-ch");
+    applyControl(session, { kind: "enqueue", tracks: [track("a", 100)] });
+    session.current!.segments = [{ kind: "intro", startSec: 0, endSec: 10 }];
+    vi.advanceTimersByTime(SAVE_DELAY_MS);
+    expect(JSON.stringify(savedState(session.id))).not.toContain("segments");
+    restart();
+    expect(getOrCreateRoom("g1", "g1-ch").current?.segments).toBeUndefined();
+  });
+
   it("doesn't save chapters", () => {
     vi.useFakeTimers();
     const session = getOrCreateRoom("g1", "g1-ch");

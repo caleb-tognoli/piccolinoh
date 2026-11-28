@@ -111,6 +111,17 @@ describe("state server protocol", () => {
     expect(session.queue.map((t) => t.videoId)).toEqual(["b", "c"]);
   });
 
+  it("lets a browser skip a segment of the playing video", async () => {
+    applyControl(session, { kind: "enqueue", tracks: [track("a", 300)] });
+    session.current!.segments = [{ kind: "intro", startSec: 0, endSec: 30 }];
+    const { ws, state } = await join();
+    expect(state.session.current.segments).toEqual([{ kind: "intro", startSec: 0, endSec: 30 }]);
+    const skipped = next(ws, (m) => m.type === "state" && m.session.epoch > state.session.epoch);
+    ws.send(JSON.stringify({ type: "control", action: { kind: "skipSegment", startSec: 0 } }));
+    const after = await skipped;
+    expect((after.serverMs - after.session.current.startedAtServerMs) / 1000).toBeCloseTo(30, 0);
+  });
+
   it("lets a browser reorder the queue", async () => {
     applyControl(session, { kind: "enqueue", tracks: [track("a", 60), track("b"), track("c"), track("d")] });
     const { ws } = await join();
