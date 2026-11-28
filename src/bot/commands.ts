@@ -160,7 +160,7 @@ export function addOptions<T extends Options | SlashCommandSubcommandBuilder>(bu
         o.setName(opt.name).setDescription(opt.description).setRequired(Boolean(opt.required));
         if (opt.maxLength) o.setMaxLength(opt.maxLength);
         if (opt.choices) o.addChoices(...opt.choices);
-        if (opt.autocomplete) o.setAutocomplete(true);
+        if (opt.autocomplete || opt.loadChoices) o.setAutocomplete(true);
         return o;
       });
     } else if (opt.type === "integer") {
@@ -177,11 +177,20 @@ export function addOptions<T extends Options | SlashCommandSubcommandBuilder>(bu
   return builder;
 }
 
+/**
+ * A top-level shared command's slash command: name, description and options.
+ * Commands with their own Discord reply (/wrapped, /relive) build theirs here too.
+ */
+export function sharedSlash(name: string): SlashCommandBuilder {
+  const spec = commandSpecs.find((s) => s.name === name && !s.group)!;
+  return addOptions(slash(spec.name, spec.description), spec);
+}
+
 /** A top-level shared command as a slash command. */
 function fromSpec(name: string): Command {
   const spec = commandSpecs.find((s) => s.name === name && !s.group)!;
   return {
-    data: addOptions(slash(spec.name, spec.description), spec),
+    data: sharedSlash(name),
     execute: (interaction, session) => runSpec(interaction, session, spec),
   };
 }

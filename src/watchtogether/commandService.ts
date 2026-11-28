@@ -11,6 +11,8 @@ export type CommandOption = { name: string; description: string; required?: bool
       choices?: { name: string; value: string }[];
       /** Suggest the guild's playlist names. */
       autocomplete?: "playlist";
+      /** Its choices depend on the room and the other options: the site asks for them (CommandService.choices). */
+      loadChoices?: true;
     }
   | { type: "integer"; min?: number; max?: number }
   | { type: "boolean" }
@@ -32,12 +34,28 @@ export interface CommandCaller {
   userId?: string;
 }
 
-/** What a command did, in plain text for a toast; or why it didn't. */
-export type CommandReply = { ok: true; text: string } | { ok: false; error: string };
+/** A choice for an option, as Discord's autocomplete and the site's dropdown show it. */
+export interface CommandChoice {
+  name: string;
+  value: string;
+}
+
+/**
+ * What a command did, in plain text for a toast; or why it didn't. `open` is
+ * an address the toast offers to open; `undo` names what its Undo takes back.
+ */
+export type CommandReply = { ok: true; text: string; open?: string; undo?: "relive" } | { ok: false; error: string };
 
 export interface CommandService {
   list(): SiteCommand[];
   run(caller: CommandCaller, name: string, args: Record<string, unknown>): Promise<CommandReply>;
+  /** The choices for an option marked `loadChoices`, given the other options filled in so far. */
+  choices(
+    caller: CommandCaller,
+    name: string,
+    option: string,
+    args: Record<string, unknown>,
+  ): Promise<{ ok: true; choices: CommandChoice[] } | { ok: false; error: string }>;
 }
 
 let service: CommandService | undefined;

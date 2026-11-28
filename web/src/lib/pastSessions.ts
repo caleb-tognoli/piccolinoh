@@ -70,7 +70,11 @@ export async function replaySession(session: PastSession): Promise<void> {
   const done = await act<{ count: number; replaced: number }>({ kind: "relive", id: session.id });
   if (!done) return;
   const replaced = done.data?.replaced ?? 0;
-  const text = `Replaying ${sessionLabel(session.startMs)}${replaced > 0 ? ` · replaced ${replaced} track${replaced === 1 ? "" : "s"}` : ""}`;
+  showReplayed(`Replaying ${sessionLabel(session.startMs)}${replaced > 0 ? ` · replaced ${replaced} track${replaced === 1 ? "" : "s"}` : ""}`);
+}
+
+/** The toast after a replay (here or /relive in the command box), offering to put the old queue back. */
+export function showReplayed(text: string): void {
   showToast(text, {
     durationMs: UNDO_TOAST_MS,
     action: {

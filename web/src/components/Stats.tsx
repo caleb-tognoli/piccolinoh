@@ -1,10 +1,13 @@
 import type { ComponentChildren } from "preact";
-import { useEffect, useState } from "preact/hooks";
+import { Sparkles } from "lucide-preact";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { formatListened } from "../lib/format";
 import { canEdit, request } from "../playlists";
-import type { PersonalStats, ServerStats, StatsArtist, StatsPeriod, StatsTrack } from "../protocol";
+import type { PersonalStats, ServerStats, StatsArtist, StatsPeriod, StatsTrack, WrappedLink } from "../protocol";
 import { connected } from "../store";
+import { Button } from "../ui/Button";
 import { cn } from "../ui/cn";
+import { Menu, MENU_ITEM } from "../ui/Menu";
 import { Thumbnail } from "./Thumbnail";
 
 type Scope = "server" | "me";
@@ -70,7 +73,10 @@ export function Stats() {
             ]}
           />
         )}
-        <Pills class="ml-auto" label="Period" value={period} onChange={setPeriod} options={PERIODS} />
+        <div class="ml-auto flex items-center gap-1.5">
+          <Pills label="Period" value={period} onChange={setPeriod} options={PERIODS} />
+          <WrappedMenu />
+        </div>
       </div>
       <div class={cn("transition-opacity", loading && stats && "opacity-60")}>
         {error ? (
@@ -282,5 +288,94 @@ function Pills<T extends string>({
         </button>
       ))}
     </div>
+  );
+}
+
+type WrappedScope = "channel" | "server";
+
+/**
+ * The Wrapped stories this room (or its whole server) has, one per month,
+ * quarter and year with plays, as links that open in a new tab: a Wrapped
+ * page opened inside the room would leave it. The server signs the links.
+ */
+function WrappedMenu() {
+  const [open, setOpen] = useState(false);
+  const [scope, setScope] = useState<WrappedScope>("channel");
+  const [links, setLinks] = useState<WrappedLink[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const button = useRef<HTMLButtonElement>(null);
+  const list = useRef<HTMLDivElement>(null);
+  /** The first links of an opening take the keyboard, as a menu's first item does. */
+  const focusFirst = useRef(false);
+  const close = () => setOpen(false);
+
+  useEffect(() => {
+    if (!links || !focusFirst.current) return;
+    focusFirst.current = false;
+    list.current?.querySelector<HTMLElement>("[role=menuitem]")?.focus();
+  }, [links]);
+
+  useEffect(() => {
+    if (!open) return;
+    let stale = false;
+    setLinks(null);
+    setError(null);
+    void request<{ links: WrappedLink[] }>({ kind: "wrappedLinks", server: scope === "server" }).then((reply) => {
+      if (stale) return;
+      if (reply.ok) setLinks(reply.data?.links ?? []);
+      else setError(reply.error);
+    });
+    return () => {
+      stale = true;
+    };
+  }, [open, scope]);
+
+  return (
+    <>
+      <Button
+        ref={button}
+        variant="ghost"
+        size="xs"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        title="This room's month, quarter or year in music, as a story"
+        disabled={!connected.value}
+        onClick={() => {
+          focusFirst.current = !open;
+          setOpen(!open);
+        }}
+      >
+        <Sparkles class="size-3.5" aria-hidden /> Wrapped
+      </Button>
+      {open && button.current && (
+        <Menu anchor={button.current} onClose={close} widthPx={220}>
+          <Pills
+            class="mb-1"
+            label="Whose Wrapped"
+            value={scope}
+            onChange={setScope}
+            options={[
+              { value: "channel", label: "This channel" },
+              { value: "server", label: "Whole server" },
+            ]}
+          />
+          <div ref={list} class="max-h-72 overflow-y-auto" aria-busy={!links && !error}>
+            {error ? (
+              <p class="px-2.5 py-1.5 text-muted">{error}</p>
+            ) : !links ? (
+              <p class="px-2.5 py-1.5 text-muted">Loading…</p>
+            ) : links.length === 0 ? (
+              <p class="px-2.5 py-1.5 text-muted">Nothing has played {scope === "server" ? "on this server" : "here"} yet.</p>
+            ) : (
+              links.map((link) => (
+                <a key={link.key} role="menuitem" class={MENU_ITEM} href={link.url} target="_blank" rel="noopener" onClick={close}>
+                  {link.label}
+                </a>
+              ))
+            )}
+          </div>
+        </Menu>
+      )}
+    </>
   );
 }

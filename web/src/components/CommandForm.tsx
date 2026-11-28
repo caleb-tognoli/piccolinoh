@@ -1,12 +1,14 @@
 // A picked command in the box, Discord-style: the command as a chip with its
 // description, then one labelled field per option in a grid (two columns when
 // the box is wide enough). Optional options are added from "+ name" buttons;
-// Tab moves between fields and Enter runs it.
+// Tab moves between fields and Enter runs it. Options whose choices depend on
+// the room (/wrapped's periods, /relive's sessions) load them as a dropdown.
 import { CornerDownLeft, LoaderCircle, Plus, X } from "lucide-preact";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { showReplayed } from "../lib/pastSessions";
 import { playlists, request } from "../playlists";
-import type { CommandOption, SiteCommand } from "../protocol";
-import { connected, showToast } from "../store";
+import type { CommandChoice, CommandDone, CommandOption, SiteCommand } from "../protocol";
+import { connected, hideToast, showToast } from "../store";
 import { Button } from "../ui/Button";
 import { cn } from "../ui/cn";
 
@@ -27,6 +29,55 @@ function toArgs(command: SiteCommand, values: Record<string, Value>): Record<str
   return args;
 }
 
+/** How long a toast offering to open a Wrapped stays up. */
+const OPEN_TOAST_MS = 10_000;
+
+/** The toast after a command ran: plain, or offering to open its link or undo it. */
+function showDone(done: CommandDone): void {
+  const { text, open, undo } = done;
+  if (undo === "relive") return showReplayed(text);
+  if (!open) return showToast(text, { durationMs: 4000 });
+  showToast(text, {
+    durationMs: OPEN_TOAST_MS,
+    action: {
+      label: "Open",
+      run: () => {
+        hideToast(text);
+        window.open(open, "_blank", "noopener");
+      },
+    },
+  });
+}
+
+type Loaded = { choices: CommandChoice[] | null } | { error: string };
+
+/**
+ * The choices of `command`'s option `name`, asked of the server, again
+ * whenever the other arguments change (/wrapped's periods follow `server`).
+ * Undefined when the option's choices aren't loaded.
+ */
+function useLoadedChoices(
+  command: SiteCommand | undefined,
+  name: string,
+  others: Record<string, string | number | boolean>,
+): Loaded | undefined {
+  const [loaded, setLoaded] = useState<Loaded>({ choices: null });
+  const key = JSON.stringify(others);
+  useEffect(() => {
+    if (!command) return;
+    let stale = false;
+    setLoaded({ choices: null });
+    void request<{ choices: CommandChoice[] }>({ kind: "commandChoices", name: command.name, option: name, args: others }).then((reply) => {
+      if (stale) return;
+      setLoaded(reply.ok ? { choices: reply.data?.choices ?? [] } : { error: reply.error });
+    });
+    return () => {
+      stale = true;
+    };
+  }, [command?.name, name, key]);
+  return command ? loaded : undefined;
+}
+
 function Field({
   option,
   value,
@@ -34,6 +85,9 @@ function Field({
   onRemove,
   autoFocus,
   onBackOut,
+  command,
+  others,
+  alone,
 }: {
   option: CommandOption;
   value: Value | undefined;
@@ -43,9 +97,20 @@ function Field({
   autoFocus: boolean;
   /** Backspace in an empty first field: back to the command list. */
   onBackOut?: () => void;
+  /** The command it belongs to, and its other arguments so far: what loaded choices depend on. */
+  command: SiteCommand;
+  others: Record<string, string | number | boolean>;
+  /** The only field shown. */
+  alone: boolean;
 }) {
   const ref = useRef<HTMLInputElement & HTMLSelectElement>(null);
   const listId = useId();
+  const loaded = useLoadedChoices(option.type === "string" && option.loadChoices ? command : undefined, option.name, others);
+  // A pick (or text typed after the command) that isn't among the new choices is let go.
+  useEffect(() => {
+    const choices = loaded && "choices" in loaded ? loaded.choices : null;
+    if (choices && typeof value === "string" && value !== "" && !choices.some((c) => c.value === value)) onChange("");
+  }, [loaded]);
   // Before paint, so keys typed right after picking the command land here.
   useLayoutEffect(() => {
     if (autoFocus) ref.current?.focus();
@@ -94,6 +159,43 @@ function Field({
         ))}
         {remove}
       </div>
+    );
+  }
+
+  if (loaded) {
+    // Until they come, the list says why it's empty.
+    const placeholder =
+      "error" in loaded ? loaded.error : loaded.choices === null ? "Loading…" : loaded.choices.length === 0 && option.required ? "Nothing to pick yet" : null;
+    const picked = typeof value === "string" ? value : "";
+    // Its choices are long ("3 days ago · 34 tracks · 2 h 50 · opened with …"): alone, it takes the whole row.
+    return (
+      <label class={cn(FIELD, alone && "@md:col-span-2")}>
+        {label}
+        <select
+          ref={ref}
+          value={placeholder && option.required ? "" : picked}
+          aria-label={`${option.name}: ${option.description}`}
+          aria-busy={"choices" in loaded && loaded.choices === null}
+          class={cn(FIELD_INPUT, "cursor-pointer pr-1")}
+          onChange={(e) => onChange(e.currentTarget.value)}
+          onKeyDown={onKeyDown}
+        >
+          {option.required ? (
+            <option value="" disabled>
+              {placeholder ?? option.description}
+            </option>
+          ) : (
+            <option value="">{option.description}</option>
+          )}
+          {"choices" in loaded &&
+            loaded.choices?.map((c) => (
+              <option key={c.value} value={c.value}>
+                {c.name}
+              </option>
+            ))}
+        </select>
+        {remove}
+      </label>
     );
   }
 
@@ -188,13 +290,13 @@ export function CommandForm({
     }
     setBusy(true);
     setError(null);
-    const reply = await request<{ text: string }>({ kind: "command", name: command.name, args: toArgs(command, values) });
+    const reply = await request<CommandDone>({ kind: "command", name: command.name, args: toArgs(command, values) });
     setBusy(false);
     if (!reply.ok) {
       setError(reply.error);
       return;
     }
-    showToast(reply.data?.text ?? "Done", { durationMs: 4000 });
+    showDone(reply.data ?? { text: "Done" });
     onDone();
   };
 
@@ -260,6 +362,9 @@ export function CommandForm({
               // The first field takes focus on open; an optional one when it's added.
               autoFocus={option.required ? i === 0 : added.at(-1) === option.name}
               onBackOut={i === 0 ? onBack : undefined}
+              command={command}
+              alone={shown.length === 1}
+              others={toArgs(command, Object.fromEntries(Object.entries(values).filter(([n]) => n !== option.name)))}
             />
           ))}
         </div>

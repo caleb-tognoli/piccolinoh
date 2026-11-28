@@ -1,16 +1,16 @@
 // /wrapped: a calendar month, quarter or year of this channel's music (or the
 // whole server's), posted for everyone with a link to the story on the site.
-import { type AutocompleteInteraction, SlashCommandBuilder } from "discord.js";
+import type { AutocompleteInteraction } from "discord.js";
 import { config } from "../config.js";
 import { type CalendarPeriod, periodContaining, periodFromKey } from "../watchtogether/calendar.js";
 import { sessionsForGuild } from "../watchtogether/store.js";
 import { wrapped, wrappedIsEmpty, wrappedOpen, wrappedPeriods, type WrappedScope } from "../watchtogether/wrapped.js";
+import { WRAPPED_UNAVAILABLE as UNAVAILABLE } from "../watchtogether/wrappedLinks.js";
 import { signWrappedLink, wrappedUrl } from "../wrappedLink.js";
-import { type Command, ephemeral } from "./commands.js";
+import { type Command, ephemeral, sharedSlash } from "./commands.js";
 import { wrappedView } from "./views.js";
 
 const AUTOCOMPLETE_LIMIT = 25;
-const UNAVAILABLE = "Wrapped isn't available right now.";
 
 /** A period typed or picked: a key ("2026-11") or a label ("november 2026"), from the ones offered. */
 export function choosePeriod(input: string | null, offered: CalendarPeriod[], zone: string, nowMs = Date.now()): CalendarPeriod | null {
@@ -37,13 +37,8 @@ function channelScope(guildId: string, channelId: string): WrappedScope | null {
 }
 
 export const wrappedCommand: Command = {
-  data: new SlashCommandBuilder()
-    .setName("wrapped")
-    .setDescription("This channel's month, quarter or year in music, as a story on the site")
-    .addStringOption((o) =>
-      o.setName("period").setDescription("Which month, quarter or year (default: this month so far)").setAutocomplete(true),
-    )
-    .addBooleanOption((o) => o.setName("server").setDescription("The whole server's instead of this channel's")),
+  // Name, description and options are shared with the site's command box (commandSpecs.ts).
+  data: sharedSlash("wrapped"),
 
   async execute(interaction, session) {
     if (!wrappedOpen()) return interaction.reply(ephemeral(UNAVAILABLE));

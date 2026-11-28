@@ -43,6 +43,8 @@ import {
   sessionsForBrowser,
   unrelive,
 } from "./pastSessions.js";
+import { wrappedOpen } from "./wrapped.js";
+import { roomWrappedLinks, WRAPPED_UNAVAILABLE } from "./wrappedLinks.js";
 
 /** Who sent a request, from their socket. */
 export interface Caller {
@@ -198,12 +200,23 @@ export async function handlePlaylistRequest(
     return ok(await statsForBrowser(guildId, personalStats(guildId, caller.userId, request.period)));
   }
 
-  if (request.kind === "commands" || request.kind === "command") {
+  if (request.kind === "wrappedLinks") {
+    if (!wrappedOpen()) return fail(WRAPPED_UNAVAILABLE);
+    return ok({ links: roomWrappedLinks(caller.session, request.server) });
+  }
+
+  if (request.kind === "commands" || request.kind === "command" || request.kind === "commandChoices") {
     const service = commandService();
     if (!service) return fail("Commands aren't available right now.");
     if (request.kind === "commands") return ok({ commands: service.list() });
+    if (request.kind === "commandChoices") {
+      const found = await service.choices(caller, request.name, request.option, request.args);
+      return found.ok ? ok({ choices: found.choices }) : fail(found.error);
+    }
     const reply = await service.run(caller, request.name, request.args);
-    return reply.ok ? ok({ text: reply.text }) : fail(reply.error);
+    if (!reply.ok) return fail(reply.error);
+    const { ok: _ok, ...data } = reply;
+    return ok(data);
   }
 
   if (request.kind === "pastSessions" || request.kind === "pastSession") {

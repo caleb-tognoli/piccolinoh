@@ -427,6 +427,23 @@ describe("commands from the site", () => {
     off();
   });
 
+  it("loads an option's choices, and answers /wrapped with a link to open", async () => {
+    db.prepare(
+      `INSERT INTO plays (room_id, guild_id, video_id, title, author, duration_sec, added_by, started_at, ended_at, played_sec, outcome)
+       VALUES (?, 'g1', 'a', 'title a', 'author', 200, 'u1', ?, ?, 200, 'finished')`,
+    ).run(session.id, Date.now() - 60_000, Date.now());
+    const guest = await join();
+    const { data } = await guest.ask({ kind: "commands" });
+    expect(data.commands.find((c: { name: string }) => c.name === "wrapped").options[0]).toMatchObject({ name: "period", loadChoices: true });
+    const choices = await guest.ask({ kind: "commandChoices", name: "wrapped", option: "period", args: {} });
+    expect(choices.data.choices[0]).toEqual({ name: expect.stringMatching(/\(so far\)$/), value: expect.any(String) });
+    const ran = await guest.ask({ kind: "command", name: "wrapped", args: {} });
+    expect(ran).toMatchObject({ ok: true, data: { text: expect.stringMatching(/^Wrapped for /), open: expect.stringContaining("#wrapped/") } });
+    const links = await guest.ask({ kind: "wrappedLinks", server: true });
+    expect(links.data.links[0]).toMatchObject({ key: choices.data.choices[0].value, url: expect.stringContaining("#wrapped/") });
+    expect((await guest.ask({ kind: "commandChoices", name: "relive", option: "session", args: {} })).error).toMatch(/join link/);
+  });
+
   it("saves the room to a playlist and answers in plain text", async () => {
     const me = await join(alice);
     const saved = await me.ask({ kind: "command", name: "playlist save", args: { name: "Mix*", what: "queue" } });

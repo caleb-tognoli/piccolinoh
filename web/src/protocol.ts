@@ -127,15 +127,44 @@ export type PlaylistRequest =
   | { kind: "undoQueue"; undoId: number }
   | { kind: "commands" }
   | { kind: "command"; name: string; args: Record<string, string | number | boolean> }
+  | { kind: "commandChoices"; name: string; option: string; args: Record<string, string | number | boolean> }
+  | { kind: "wrappedLinks"; server: boolean }
   | { kind: "stats"; scope: "server" | "me"; period: StatsPeriod }
   | { kind: "pastSessions"; beforeMs?: number; afterMs?: number }
   | { kind: "pastSession"; id: number }
   | { kind: "relive"; id: number }
   | { kind: "undoRelive" };
 
+export interface CommandChoice {
+  name: string;
+  value: string;
+}
+
+/** What running a command did: a toast's text, plus an address it offers to open or what its Undo takes back. */
+export interface CommandDone {
+  text: string;
+  open?: string;
+  undo?: "relive";
+}
+
+/** A period the Stats panel's Wrapped menu offers. */
+export interface WrappedLink {
+  key: string;
+  /** "November 2026 (so far)". */
+  label: string;
+  url: string;
+}
+
 /** One option of a command (src/watchtogether/commandService.ts). */
 export type CommandOption = { name: string; description: string; required?: boolean } & (
-  | { type: "string"; maxLength?: number; choices?: { name: string; value: string }[]; autocomplete?: "playlist" }
+  | {
+      type: "string";
+      maxLength?: number;
+      choices?: CommandChoice[];
+      autocomplete?: "playlist";
+      /** Its choices depend on the room and the other options: ask for them with a `commandChoices` request. */
+      loadChoices?: true;
+    }
   | { type: "integer"; min?: number; max?: number }
   | { type: "boolean" }
 );

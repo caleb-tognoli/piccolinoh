@@ -63,6 +63,13 @@ export const requestSchema = z.discriminatedUnion("kind", [
     name: z.string().min(1).max(64),
     args: z.record(z.union([z.string().max(300), z.number(), z.boolean()])),
   }),
+  /** The choices for a command's option whose choices depend on the room and the other options so far. */
+  z.object({
+    kind: z.literal("commandChoices"),
+    name: z.string().min(1).max(64),
+    option: z.string().min(1).max(64),
+    args: z.record(z.union([z.string().max(300), z.number(), z.boolean()])),
+  }),
   /** Takes back the latest shuffle or clear, within 30 s. */
   z.object({ kind: z.literal("undoQueue"), undoId: id }),
   /** The guild's stats, or this browser's own (named browsers only), over a period. */
@@ -71,6 +78,8 @@ export const requestSchema = z.discriminatedUnion("kind", [
     scope: z.enum(["server", "me"]),
     period: z.enum(["week", "month", "year", "all"]),
   }),
+  /** Every period with plays in this room (or its whole server), each with its signed Wrapped address. */
+  z.object({ kind: z.literal("wrappedLinks"), server: z.boolean() }),
   /** The server's past listening sessions, newest first, that started in [afterMs, beforeMs). */
   z.object({ kind: z.literal("pastSessions"), beforeMs: z.number().optional(), afterMs: z.number().optional() }),
   /** One past session with its tracks as a replay would queue them. */

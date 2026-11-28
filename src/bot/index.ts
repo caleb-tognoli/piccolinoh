@@ -5,6 +5,7 @@ import { setOAuthClientId } from "../watchtogether/auth.js";
 import { setMemberService } from "../watchtogether/members.js";
 import { setNameSource } from "../watchtogether/stats.js";
 import { closeRoom, forgetGuild, getOrCreateRoom, renameRoom, sessionsForGuild } from "../watchtogether/store.js";
+import { setGuildNameSource } from "../watchtogether/wrappedLinks.js";
 import { handleButton } from "./buttons.js";
 import { commands as basics } from "./commands.js";
 import { forgetLog, startActionLog } from "./log.js";
@@ -46,6 +47,8 @@ export async function startBot(): Promise<Client> {
     }
     return names;
   });
+  // Wrapped links made on the site carry the server's name, as /wrapped's do.
+  setGuildNameSource((guildId) => client.guilds.cache.get(guildId)?.name);
 
   client.once(Events.ClientReady, async (c) => {
     setOAuthClientId(c.application.id);

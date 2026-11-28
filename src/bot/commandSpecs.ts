@@ -3,13 +3,18 @@
 // commands from these (commands.ts, playlists.ts); the site's command box runs
 // them through siteCommands.ts. Commands that only make sense in Discord
 // (/join, /np, /queue, /history, /playlist show…) stay in commands.ts.
-import type { CommandOption } from "../watchtogether/commandService.js";
+// /wrapped and /relive share their definition with Discord, but Discord
+// answers them its own way (wrapped.ts, relive.ts); `run` here is the site's.
+import type { CommandChoice, CommandOption } from "../watchtogether/commandService.js";
 import { applyControl, type ControlOptions, setAutoplay } from "../watchtogether/control.js";
+import { listPastSessions, pastSessionsOpen, relive } from "../watchtogether/pastSessions.js";
 import { type AddResult, addTracks, findPlaylist, MAX_NAME_LENGTH, MAX_TRACKS, queuePlaylist } from "../watchtogether/playlists.js";
 import { isStatsOptedOut, setStatsOptOut } from "../watchtogether/plays.js";
 import type { LastAction, Session, Track } from "../watchtogether/session.js";
 import { drawThrowbacks, parseDate, statsOpen, THROWBACK_MIN_DAYS, THROWBACK_REST_DAYS } from "../watchtogether/stats.js";
 import { derivePosition } from "../watchtogether/timeline.js";
+import { periodLabel, roomPeriods, roomWrapped } from "../watchtogether/wrappedLinks.js";
+import { sessionChoices } from "./pastSessionChoices.js";
 import { type ResolveResult, resolveArtist, resolveInput } from "./resolver.js";
 import { parseSeek } from "./time.js";
 import { esc, formatDuration, plural } from "./views.js";
@@ -35,8 +40,12 @@ export interface CommandContext {
   defer(opts?: { private?: boolean }): Promise<void>;
 }
 
-/** An error (shown privately), an action (posted as the log line), or a private message. */
-export type CommandResult = { error: string } | { action: LastAction } | { message: string };
+/**
+ * An error (shown privately), an action (posted as the log line), or a private
+ * message. On the site, `undo` offers taking the action back and `open` offers
+ * opening an address, from the toast.
+ */
+export type CommandResult = { error: string } | { action: LastAction; undo?: "relive" } | { message: string; open?: string };
 
 export interface CommandSpec {
   name: string;
@@ -49,6 +58,8 @@ export interface CommandSpec {
   /** It looks things up, which counts against a site user's lookup allowance. */
   lookup?: boolean;
   run(ctx: CommandContext, args: Args): Promise<CommandResult> | CommandResult;
+  /** The choices for its options marked `loadChoices`, given the other arguments so far. */
+  choices?(ctx: Pick<CommandContext, "session">, option: string, args: Args): CommandChoice[];
 }
 
 /** An error message, or the action that was applied. */
@@ -103,6 +114,9 @@ function enqueue(ctx: CommandContext, resolved: ResolveResult, next = false): Co
 
 export const THISIS_DEFAULT_COUNT = 50;
 const THISIS_MAX_COUNT = 100;
+export const RELIVE_UNAVAILABLE = "Past sessions aren't available right now.";
+/** How many past sessions the site's /relive offers, newest first (the Past sessions panel has the rest). */
+const SITE_SESSION_CHOICES = 50;
 export const THROWBACK_DEFAULT_COUNT = 50;
 const THROWBACK_MAX_COUNT = 100;
 
@@ -242,6 +256,24 @@ export const commandSpecs: CommandSpec[] = [
     },
   },
   {
+    name: "relive",
+    description: "Replay a past listening session of this server (replaces the queue)",
+    options: [{ name: "session", description: "Which session", type: "string", required: true, loadChoices: true }],
+    site: "named",
+    async run(ctx, args) {
+      if (!pastSessionsOpen()) return { error: RELIVE_UNAVAILABLE };
+      const id = Number(str(args, "session"));
+      if (!Number.isInteger(id) || id < 1) return { error: "Pick a session from the list." };
+      const outcome = await relive(ctx.session, id, controlOptions(ctx));
+      return typeof outcome === "string" ? { error: outcome } : { action: outcome, undo: "relive" };
+    },
+    choices(ctx) {
+      if (!pastSessionsOpen()) return [];
+      const { sessions } = listPastSessions(ctx.session.guildId, { limit: SITE_SESSION_CHOICES });
+      return sessionChoices(sessions, "", Date.now(), SITE_SESSION_CHOICES);
+    },
+  },
+  {
     name: "pause",
     description: "Pause playback",
     options: [],
@@ -358,6 +390,29 @@ export const commandSpecs: CommandSpec[] = [
           ? "What you play and listen to here counts in this server's stats again, from now on."
           : "What you play and listen to here no longer counts in this server's stats, from now on. What was already recorded stays. Run `/privacy count_me:True` to be counted again.",
       };
+    },
+  },
+  {
+    name: "wrapped",
+    description: "This channel's month, quarter or year in music, as a story on the site",
+    options: [
+      {
+        name: "period",
+        description: "Which month, quarter or year (default: this month so far)",
+        type: "string",
+        loadChoices: true,
+      },
+      { name: "server", description: "The whole server's instead of this channel's", type: "boolean" },
+    ],
+    site: "anyone",
+    run(ctx, args) {
+      const period = typeof args.period === "string" && args.period ? args.period : undefined;
+      const found = roomWrapped(ctx.session, bool(args, "server") ?? false, period);
+      if (typeof found === "string") return { error: found };
+      return { message: `Wrapped for ${found.label} is ready`, open: found.url };
+    },
+    choices(ctx, _option, args) {
+      return roomPeriods(ctx.session, bool(args, "server") ?? false).map((p) => ({ name: periodLabel(p), value: p.key }));
     },
   },
   {
