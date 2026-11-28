@@ -89,6 +89,9 @@ const MIGRATIONS: string[] = [
      duration_sec REAL,
      updated_at   INTEGER NOT NULL
    );`,
+  // 6: plays queued by replaying a past session (pastSessions.ts). They count
+  // as plays and listening, but not toward their adder's picks.
+  `ALTER TABLE plays ADD COLUMN replayed INTEGER NOT NULL DEFAULT 0;`,
 ];
 
 /** Opens (creating if needed) the database at `file`, or in memory for ":memory:", and migrates it. */

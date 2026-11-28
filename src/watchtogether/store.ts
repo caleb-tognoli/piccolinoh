@@ -12,6 +12,7 @@ import { closePlaylists, forgetGuildPlaylists, openPlaylists } from "./playlists
 import { closeMedia, openMedia } from "./media.js";
 import { closeStats, openStats } from "./stats.js";
 import { closeWrapped, openWrapped } from "./wrapped.js";
+import { closePastSessions, openPastSessions } from "./pastSessions.js";
 import { createSession, notifySessionChange, onSessionChange, plainTrack, type Session } from "./session.js";
 import { derivePosition } from "./timeline.js";
 
@@ -36,6 +37,18 @@ const trackSchema = z.object({
   startSec: z.number().min(0).optional(),
   addedBy: z.object({ userId: z.string().min(1), name: z.string() }).optional(),
   fromPlaylist: z.object({ id: z.number().int(), name: z.string() }).optional(),
+  replay: z
+    .object({
+      sessionStartMs: z.number(),
+      atMs: z.number(),
+      listeners: z.array(z.string()),
+      end: z.discriminatedUnion("how", [
+        z.object({ how: z.literal("finished") }),
+        z.object({ how: z.literal("skipped"), by: z.string().optional(), playedSec: z.number() }),
+        z.object({ how: z.literal("interrupted"), playedSec: z.number() }),
+      ]),
+    })
+    .optional(),
 });
 
 /** What is kept of a room between runs. Playback comes back paused where it was. */
@@ -139,6 +152,7 @@ export function openStore(database: DatabaseSync): void {
   openPlaylists(db);
   openStats(db);
   openWrapped(db);
+  openPastSessions(db);
   openMedia(db);
   const rows = db
     .prepare(
@@ -213,6 +227,7 @@ function detach(): void {
   closePlaylists();
   closeStats();
   closeWrapped();
+  closePastSessions();
   closeMedia();
   unsubscribe?.();
   unsubscribe = undefined;

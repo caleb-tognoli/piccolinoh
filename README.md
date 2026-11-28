@@ -78,6 +78,20 @@ token>`, good for 90 days, `src/wrappedLink.ts`) opens a story on the site,
 fed by `POST /api/wrapped`; a browser that joined a room in that server also
 sends its saved join token there and gets its own cards.
 
+`/relive <session>` and the site's Past sessions card (under the queue) replay a past listening
+session (`src/watchtogether/pastSessions.ts`): a run of plays anywhere in the
+server with no break of 4 hours or more, with at least 3 tracks that played,
+once it's over. Its tracks replace the queue in their original order and the
+first starts right away (what was playing counts as skipped by whoever did
+it); each keeps its original adder and how it went then (when it played, who
+was there, who skipped it after how long), shown under Now playing and on its
+queue row. Tracks that couldn't play then are left out. Undo (the toast on the
+site, the button on the `/relive` reply) puts back what was playing, where it
+was, and the old queue, for 2 minutes. Replayed plays are marked in the log:
+they count as plays and listening, but not toward their adder's picks in
+`/stats` and `/wrapped`. When a session started on this day a year ago, the
+site shows a banner over the queue (hidden for the day in that browser with ✕).
+
 ## Finding videos
 
 Lookups use [youtubei.js](https://github.com/LuanRT/YouTube.js), a client for
@@ -160,6 +174,7 @@ once most of the room has.
 | `/playlist …` | The server's playlists (see below) |
 | `/privacy <count_me>` | Whether your listening and picks count in this server's stats (ephemeral) |
 | `/stats [member] [period]` | The server's top tracks, artists, DJs and listeners (public), or one person's (ephemeral), with period buttons |
+| `/relive <session>` | Replay a past listening session of the server, replacing the queue; `session` autocompletes (see above) |
 | `/wrapped [period] [server]` | This channel's month, quarter or year in music (the whole server's with `server:True`), posted with a link to the story on the site; `period` autocompletes, default this month so far |
 
 Queued tracks show who added them, in Discord and on the site.

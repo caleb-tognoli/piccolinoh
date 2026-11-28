@@ -80,11 +80,22 @@ export function SessionView() {
           >
             <PlayerFrame theater={wide} />
           </div>
-          <div class="flex min-w-0 flex-col gap-4 lg:col-start-2">
-            <NowPlaying />
-            <Members />
-            <Playlists />
-            <Stats />
+          {/*
+            On phones this column and the sidebar dissolve into the grid (display: contents) so the
+            queue can sit right under the controls: player, Now playing, queue, the rest, past sessions.
+          */}
+          <div class="flex min-w-0 flex-col gap-4 max-lg:contents lg:col-start-2">
+            {/* Only with a track: an empty wrapper would still take a gap. */}
+            {session.value?.current && (
+              <div class="min-w-0 max-lg:order-1">
+                <NowPlaying />
+              </div>
+            )}
+            <div class="flex min-w-0 flex-col gap-4 max-lg:order-3">
+              <Members />
+              <Playlists />
+              <Stats />
+            </div>
           </div>
         </main>
         <Sidebar theater={wide} />

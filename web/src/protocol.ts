@@ -8,6 +8,47 @@ export interface Track {
   startSec?: number;
   addedBy?: { userId: string; name: string };
   fromPlaylist?: { id: number; name: string };
+  /** Queued by replaying a past session: how it went then. */
+  replay?: Moment;
+}
+
+/** A track's play in a past listening session. */
+export interface Moment {
+  /** When that session started (server ms). */
+  sessionStartMs: number;
+  /** When this track started then. */
+  atMs: number;
+  /** Named people who had the room open then. */
+  listeners: string[];
+  end: MomentEnd;
+}
+
+/** How a track stopped then; `playedSec` is how long it had played. */
+export type MomentEnd =
+  | { how: "finished" }
+  | { how: "skipped"; by?: string; playedSec: number }
+  | { how: "interrupted"; playedSec: number };
+
+/** A past listening session of the server: music with no break over 4 hours. */
+export interface PastSession {
+  /** Its first play's id. */
+  id: number;
+  startMs: number;
+  endMs: number;
+  /** Tracks a replay queues. */
+  tracks: number;
+  playedSec: number;
+  /** Its first track's title. */
+  opener: string;
+  /** Who was there, most listening first (a few names). */
+  people: string[];
+  peopleCount: number;
+}
+
+/** A past session and its tracks as a replay queues them. */
+export interface PastSessionDetail {
+  session: PastSession;
+  tracks: Track[];
 }
 
 /** How a played track stopped. */
@@ -70,7 +111,11 @@ export type PlaylistRequest =
   | { kind: "lookup"; query: string }
   | { kind: "enqueueVideo"; videoId: string; next: boolean; now?: boolean }
   | { kind: "addCollection"; query: string; next: boolean; shuffle?: boolean; playlistId: number | null }
-  | { kind: "stats"; scope: "server" | "me"; period: StatsPeriod };
+  | { kind: "stats"; scope: "server" | "me"; period: StatsPeriod }
+  | { kind: "pastSessions"; beforeMs?: number; afterMs?: number }
+  | { kind: "pastSession"; id: number }
+  | { kind: "relive"; id: number }
+  | { kind: "undoRelive" };
 
 export type StatsPeriod = "week" | "month" | "year" | "all";
 

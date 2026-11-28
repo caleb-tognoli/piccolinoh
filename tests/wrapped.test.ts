@@ -35,6 +35,8 @@ interface Play {
   listeners?: string[];
   roomId?: string;
   guild?: string;
+  /** Queued by replaying a past session. */
+  replayed?: boolean;
 }
 
 function play(p: Play): void {
@@ -42,8 +44,8 @@ function play(p: Play): void {
   const played = p.played ?? 200;
   const open = p.outcome === null;
   db.prepare(
-    `INSERT INTO plays (id, room_id, guild_id, video_id, title, author, duration_sec, added_by, started_at, ended_at, played_sec, outcome, ended_by)
-     VALUES (?, ?, ?, ?, ?, ?, 200, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO plays (id, room_id, guild_id, video_id, title, author, duration_sec, added_by, started_at, ended_at, played_sec, outcome, ended_by, replayed)
+     VALUES (?, ?, ?, ?, ?, ?, 200, ?, ?, ?, ?, ?, ?, ?)`,
   ).run(
     id,
     p.roomId ?? room,
@@ -57,6 +59,7 @@ function play(p: Play): void {
     played,
     open ? null : (p.outcome ?? "finished"),
     p.endedBy ?? null,
+    p.replayed ? 1 : 0,
   );
   for (const user of p.listeners ?? []) db.prepare("INSERT INTO play_listeners (play_id, user_id) VALUES (?, ?)").run(id, user);
 }
@@ -177,6 +180,16 @@ describe("Wrapped moments", () => {
     }
     play({ at: day(4), addedBy: "few" }); // 100%, but too few
     expect(wrapped({ guildId: "g1" }, NOV, UTC, NOW).crowdPleaser).toEqual({ userId: "good", finishRate: 0.9, ended: 10 });
+  });
+
+  it("doesn't credit replayed plays to their adder", () => {
+    for (let i = 0; i < CROWD_PLEASER_MIN; i++) play({ at: day(2, 10, i), addedBy: "u9", replayed: true });
+    play({ at: day(3), addedBy: "u1" });
+    const w = wrapped({ guildId: "g1" }, NOV, UTC, NOW);
+    expect(w.topDjs.map((d) => d.userId)).toEqual(["u1"]);
+    expect(w.crowdPleaser).toBeUndefined();
+    expect(w.firstSong).not.toHaveProperty("addedBy");
+    expect(w.plays).toBe(CROWD_PLEASER_MIN + 1);
   });
 
   it("finds the track replayed most in one day", () => {

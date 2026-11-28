@@ -56,6 +56,14 @@ export const requestSchema = z.discriminatedUnion("kind", [
     scope: z.enum(["server", "me"]),
     period: z.enum(["week", "month", "year", "all"]),
   }),
+  /** The server's past listening sessions, newest first, that started in [afterMs, beforeMs). */
+  z.object({ kind: z.literal("pastSessions"), beforeMs: z.number().optional(), afterMs: z.number().optional() }),
+  /** One past session with its tracks as a replay would queue them. */
+  z.object({ kind: z.literal("pastSession"), id }),
+  /** Replays a past session: its tracks replace the queue, the first starts now. */
+  z.object({ kind: z.literal("relive"), id }),
+  /** Puts back what the latest replay replaced, while it still can. */
+  z.object({ kind: z.literal("undoRelive") }),
 ]);
 export type PlaylistRequest = z.infer<typeof requestSchema>;
 

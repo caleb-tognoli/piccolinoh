@@ -3,7 +3,9 @@
 // (paused time doesn't count), how it ended and who skipped it, plus which
 // named people had the room open meanwhile, and the playlist it was queued
 // from. People who opt out (/privacy) are left out from then on; what was
-// recorded before stays. Only runs while the store has a database open.
+// recorded before stays. A replayed track (pastSessions.ts) keeps its original
+// adder but is marked, so it doesn't count toward their picks. Only runs while
+// the store has a database open.
 import type { DatabaseSync } from "node:sqlite";
 import { logger } from "../logger.js";
 import { onLengthLearned } from "./control.js";
@@ -181,8 +183,8 @@ function start(session: Session, track: CurrentTrack, nowMs: number): void {
       db!
         .prepare(
           // The playlist may have been deleted since it was queued.
-          `INSERT INTO plays (room_id, guild_id, video_id, title, author, duration_sec, added_by, started_at, playlist_id)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, (SELECT id FROM playlists WHERE id = ? AND guild_id = ?))`,
+          `INSERT INTO plays (room_id, guild_id, video_id, title, author, duration_sec, added_by, started_at, playlist_id, replayed)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, (SELECT id FROM playlists WHERE id = ? AND guild_id = ?), ?)`,
         )
         .run(
           session.id,
@@ -195,6 +197,7 @@ function start(session: Session, track: CurrentTrack, nowMs: number): void {
           nowMs,
           track.fromPlaylist?.id ?? null,
           session.guildId,
+          track.replay ? 1 : 0,
         ).lastInsertRowid,
     ),
   );

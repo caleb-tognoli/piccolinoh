@@ -183,6 +183,8 @@ interface Row {
   title: string;
   author: string;
   added_by: string | null;
+  /** Queued by replaying a past session: not its adder's pick. */
+  replayed: number;
   started_at: number;
   ended_at: number;
   played_sec: number;
@@ -246,7 +248,10 @@ function moments(rows: Row[], zone: string): Pick<
   }
 
   const first = rows.find(counts);
-  if (first) out.firstSong = { ...trackOf(first), startedAt: first.started_at, ...(first.added_by ? { addedBy: first.added_by } : {}) };
+  if (first) {
+    const addedBy = first.added_by && !first.replayed ? { addedBy: first.added_by } : {};
+    out.firstSong = { ...trackOf(first), startedAt: first.started_at, ...addedBy };
+  }
 
   // Skips per track; the newest play names it.
   const skipped = new Map<string, MostSkipped & { last: number }>();
@@ -264,7 +269,7 @@ function moments(rows: Row[], zone: string): Pick<
   // Whose picks finish rather than get skipped.
   const djs = new Map<string, { userId: string; finished: number; skipped: number }>();
   for (const r of rows) {
-    if (!r.added_by || (r.outcome !== "finished" && r.outcome !== "skipped")) continue;
+    if (!r.added_by || r.replayed || (r.outcome !== "finished" && r.outcome !== "skipped")) continue;
     const d = djs.get(r.added_by) ?? { userId: r.added_by, finished: 0, skipped: 0 };
     if (r.outcome === "finished") d.finished++;
     else d.skipped++;
@@ -322,7 +327,7 @@ function computeWrapped(scope: WrappedScope, period: CalendarPeriod, zone: strin
     .prepare(
       `${PLAYS}
        SELECT added_by, SUM(${COUNTED}) AS plays, SUM(outcome = 'finished') AS finished, SUM(outcome = 'skipped') AS skipped
-       FROM p WHERE added_by IS NOT NULL
+       FROM p WHERE added_by IS NOT NULL AND replayed = 0
        GROUP BY added_by HAVING plays > 0 ORDER BY plays DESC, finished DESC, added_by LIMIT ${TOP}`,
     )
     .all(...args) as { added_by: string; plays: number; finished: number; skipped: number }[];
@@ -336,7 +341,7 @@ function computeWrapped(scope: WrappedScope, period: CalendarPeriod, zone: strin
   const rows = d
     .prepare(
       `${PLAYS}
-       SELECT room_id, video_id, title, author, added_by, started_at, ended_at, played_sec, outcome
+       SELECT room_id, video_id, title, author, added_by, replayed, started_at, ended_at, played_sec, outcome
        FROM p ORDER BY started_at, id`,
     )
     .all(...args) as unknown as Row[];
@@ -388,7 +393,7 @@ export function wrappedYou(scope: WrappedScope, period: CalendarPeriod, userId: 
     )
     .get(...args, userId) as { sec: number; heard: number };
   const { queued } = d
-    .prepare(`${PLAYS} SELECT COALESCE(SUM(${COUNTED}), 0) AS queued FROM p WHERE added_by = ?`)
+    .prepare(`${PLAYS} SELECT COALESCE(SUM(${COUNTED}), 0) AS queued FROM p WHERE added_by = ? AND replayed = 0`)
     .get(...args, userId) as { queued: number };
   const { skips } = d
     .prepare(`${PLAYS} SELECT COUNT(*) AS skips FROM p WHERE outcome = 'skipped' AND ended_by = ?`)

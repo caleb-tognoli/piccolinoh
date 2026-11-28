@@ -1,8 +1,9 @@
-import { ArrowDown, ArrowUp, GripVertical, ListMusic, X } from "lucide-preact";
+import { ArrowDown, ArrowUp, GripVertical, History, ListMusic, X } from "lucide-preact";
 import { useRef, useState } from "preact/hooks";
 import { useFollow } from "../lib/follow";
 import { queueStarts, startsIn } from "../lib/eta";
 import { formatLength, formatSec, formatTotal } from "../lib/format";
+import { clock, endLabel, momentLine } from "../lib/pastSessions";
 import { shiftFor, useListDrag } from "../lib/listDrag";
 import type { Track } from "../protocol";
 import { canEdit } from "../playlists";
@@ -13,6 +14,7 @@ import { Panel } from "../ui/Panel";
 import { ROW_ACTIONS } from "../ui/rowActions";
 import { AddBox } from "./AddBox";
 import { AddToPlaylist } from "./AddToPlaylist";
+import { AnniversaryBanner, ReplayingBanner } from "./ReplayBanners";
 import { Thumbnail } from "./Thumbnail";
 import { TrackMenu } from "./TrackMenu";
 import { NowRow, PlayedRow, useMinuteClock } from "./Timeline";
@@ -113,6 +115,8 @@ export function Queue() {
         ) : undefined
       }
     >
+      <AnniversaryBanner session={s} />
+      <ReplayingBanner session={s} />
       <AddBox target={{ kind: "queue" }} />
       {!hasList ? (
         <p class="text-sm text-muted">{nothingQueued}</p>
@@ -197,6 +201,15 @@ export function Queue() {
                             </span>
                           )}
                         </p>
+                        {track.replay ? (
+                          <p class="flex items-center gap-1 text-xs text-muted" title={momentLine(track.replay)}>
+                            <History class="size-3 shrink-0" aria-hidden />
+                            <span class="truncate">
+                              {clock(track.replay.atMs)}
+                              {endLabel(track.replay) ? ` · ${endLabel(track.replay)!}` : ""}
+                            </span>
+                          </p>
+                        ) : null}
                         {track.fromPlaylist ? (
                           <p class="flex items-center gap-1 text-xs text-muted" title={`From the playlist “${track.fromPlaylist.name}”`}>
                             <ListMusic class="size-3 shrink-0" aria-hidden />

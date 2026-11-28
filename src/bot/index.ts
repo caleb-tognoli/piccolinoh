@@ -9,9 +9,10 @@ import { forgetLog, startActionLog } from "./log.js";
 import { forgetPlayer } from "./player.js";
 import { playlistCommand } from "./playlists.js";
 import { statsCommand } from "./stats.js";
+import { reliveCommand } from "./relive.js";
 import { wrappedCommand } from "./wrapped.js";
 
-const commands = [...basics, playlistCommand, statsCommand, wrappedCommand];
+const commands = [...basics, playlistCommand, statsCommand, wrappedCommand, reliveCommand];
 /** How long the site waits on Discord for the names in its stats. */
 const NAMES_TIMEOUT_MS = 5_000;
 const byName = new Map(commands.map((c) => [c.data.name, c]));

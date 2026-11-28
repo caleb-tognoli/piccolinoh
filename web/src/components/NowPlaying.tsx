@@ -1,3 +1,5 @@
+import { History } from "lucide-preact";
+import { momentLine } from "../lib/pastSessions";
 import { trackPosition } from "../net";
 import { session } from "../store";
 import { cn } from "../ui/cn";
@@ -35,6 +37,12 @@ export function NowPlaying({ overlay = false }: { overlay?: boolean }) {
             <AutoplayStatus />
           </span>
         </div>
+        {current.replay && (
+          <p class="mt-1 flex items-start gap-1.5 text-sm text-accent">
+            <History class="mt-0.5 size-3.5 shrink-0" aria-hidden />
+            <span class="min-w-0">{momentLine(current.replay)}</span>
+          </p>
+        )}
       </div>
       <div class="flex flex-col gap-1">
         <Progress track={current} />

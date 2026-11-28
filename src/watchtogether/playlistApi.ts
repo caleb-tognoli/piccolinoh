@@ -32,6 +32,15 @@ import {
 import type { PlaylistRequest } from "./protocol.js";
 import { emitAction, type LastAction, plainTrack, type Session, type Track } from "./session.js";
 import { personalStats, serverStats, statsForBrowser, statsOpen } from "./stats.js";
+import {
+  listPastSessions,
+  pastSession,
+  pastSessionsOpen,
+  relive,
+  replayTracks,
+  sessionsForBrowser,
+  unrelive,
+} from "./pastSessions.js";
 
 /** Who sent a request, from their socket. */
 export interface Caller {
@@ -187,8 +196,31 @@ export async function handlePlaylistRequest(
     return ok(await statsForBrowser(guildId, personalStats(guildId, caller.userId, request.period)));
   }
 
+  if (request.kind === "pastSessions" || request.kind === "pastSession") {
+    if (!pastSessionsOpen()) return fail("Past sessions aren't available right now.");
+    const { guildId } = caller.session;
+    if (request.kind === "pastSessions") {
+      const { sessions, more } = listPastSessions(guildId, {
+        ...(request.beforeMs === undefined ? {} : { beforeMs: request.beforeMs }),
+        ...(request.afterMs === undefined ? {} : { afterMs: request.afterMs }),
+      });
+      return ok({ sessions: await sessionsForBrowser(guildId, sessions), more });
+    }
+    const found = pastSession(guildId, request.id);
+    if (!found) return fail("That session isn't available to replay.");
+    const [session] = await sessionsForBrowser(guildId, [found.session]);
+    return ok({ session, tracks: await replayTracks(guildId, found.session, found.plays) });
+  }
+
   const userId = caller.userId;
   if (!userId) return fail(NAMED_ONLY);
+
+  if (request.kind === "relive" || request.kind === "undoRelive") {
+    const outcome = request.kind === "relive" ? await relive(caller.session, request.id, by(caller)) : unrelive(caller.session, by(caller));
+    if (typeof outcome === "string") return fail(outcome);
+    if (outcome.kind === "relive") return ok({ count: outcome.count, replaced: outcome.replaced });
+    return ok(outcome.kind === "unrelive" ? { count: outcome.count } : undefined);
+  }
   const { session } = caller;
 
   if (request.kind === "createPlaylist") {

@@ -12,7 +12,26 @@ export interface Track {
   addedBy?: Person;
   /** The guild playlist it was queued from, as named then. */
   fromPlaylist?: { id: number; name: string };
+  /** Queued by replaying a past session: how it went then (pastSessions.ts). */
+  replay?: Moment;
 }
+
+/** A track's play in a past listening session, shown while it's replayed. */
+export interface Moment {
+  /** When that session started (server ms); it names the session. */
+  sessionStartMs: number;
+  /** When this track started then. */
+  atMs: number;
+  /** Named people who had the room open then. */
+  listeners: string[];
+  end: MomentEnd;
+}
+
+/** How a track stopped then. `playedSec` is how long it had played, pauses not counted. */
+export type MomentEnd =
+  | { how: "finished" }
+  | { how: "skipped"; /** Who skipped it, when a named person did. */ by?: string; playedSec: number }
+  | { how: "interrupted"; playedSec: number };
 
 /** A Discord member: their user id and the display name they had then. */
 export interface Person {
@@ -69,6 +88,15 @@ export interface Session {
   errorTally: Map<string, Set<string>>;
   /** Tracks removed from the queue lately, so a browser can undo a removal. Oldest first. */
   recentlyRemoved: RemovedTrack[];
+  /** What the latest replay of a past session replaced, so it can be undone for a while. */
+  replaced?: ReplacedQueue;
+}
+
+/** The room as it was before a replay: what played (and where it was), and the queue. */
+export interface ReplacedQueue {
+  current?: Track;
+  queue: Track[];
+  atMs: number;
 }
 
 /** Something that happened to a session, for the Discord action log. `by` is the
@@ -88,6 +116,10 @@ export type LastAction = { by?: string } & (
   | { kind: "clear" | "shuffle"; count: number }
   | { kind: "autoplay"; enabled: boolean }
   | { kind: "playlistDelete"; name: string; count: number }
+  /** A past session replaced the queue: when it started, its tracks, and how many it replaced (playing included). */
+  | { kind: "relive"; startMs: number; count: number; replaced: number }
+  /** A replay undone: how many tracks came back. */
+  | { kind: "unrelive"; count: number }
 );
 
 export interface RemovedTrack {
@@ -96,7 +128,7 @@ export interface RemovedTrack {
   removedAtMs: number;
 }
 
-export type SerializedSession = Omit<Session, "advanceTimer" | "clients" | "errorTally" | "recentlyRemoved">;
+export type SerializedSession = Omit<Session, "advanceTimer" | "clients" | "errorTally" | "recentlyRemoved" | "replaced">;
 
 /** `id` is a saved room's id when restoring one; new rooms get a random, unguessable id. */
 export function createSession(guildId: string, id = randomBytes(9).toString("base64url")): Session {
@@ -114,7 +146,7 @@ export function createSession(guildId: string, id = randomBytes(9).toString("bas
 }
 
 export function serializeForClient(session: Session): SerializedSession {
-  const { advanceTimer: _t, clients: _c, errorTally: _e, recentlyRemoved: _r, ...rest } = session;
+  const { advanceTimer: _t, clients: _c, errorTally: _e, recentlyRemoved: _r, replaced: _q, ...rest } = session;
   return rest;
 }
 

@@ -1,5 +1,5 @@
 import { logger } from "../logger.js";
-import { emitAction, type LastAction, notifySessionChange, type PlayedTrack, type Session, type Track, type TrackEnd } from "./session.js";
+import { emitAction, type LastAction, notifySessionChange, type PlayedTrack, plainTrack, type Session, type Track, type TrackEnd } from "./session.js";
 import { info as mediaInfo, MAX_LEARNED_SEC, remember as rememberMedia, sourceOf } from "./media.js";
 import { advance, derivePosition, scheduleAdvance } from "./timeline.js";
 
@@ -13,11 +13,17 @@ export type ControlAction =
   | { kind: "restore"; videoId: string }
   | { kind: "reorder"; from: number; to: number }
   | { kind: "clear" }
-  | { kind: "shuffle" };
+  | { kind: "shuffle" }
+  /** Replaces the queue with a past session's tracks (as they were then) and starts the first now. */
+  | { kind: "relive"; tracks: Track[]; startMs: number }
+  /** Puts back what the latest replay replaced, while it still can. */
+  | { kind: "unrelive" };
 
 /** How long a removed track can be put back with "restore". */
 export const RESTORE_WINDOW_MS = 30_000;
 const RESTORE_KEEP = 20;
+/** How long a replay can be undone. */
+export const RELIVE_UNDO_MS = 2 * 60_000;
 
 /** Call after changing what is playing or where: bumps the epoch, re-arms the end-of-track timer. */
 function timelineChanged(session: Session): void {
@@ -54,7 +60,8 @@ function skipEnd(opts: ControlOptions): TrackEnd {
  */
 function stamp(track: Track, opts: ControlOptions): Track {
   // History entries also carry how and when they played, which a queued track doesn't.
-  const { addedBy: _a, fromPlaylist: _f, end: _e, endedAtMs: _t, ...rest } = track as PlayedTrack;
+  // A replayed track queued again is just that track now.
+  const { addedBy: _a, fromPlaylist: _f, end: _e, endedAtMs: _t, replay: _r, ...rest } = track as PlayedTrack;
   return {
     ...rest,
     ...knownLength(track),
@@ -180,6 +187,36 @@ export function applyControl(
       note = { kind: "clear", count: queue.length, ...by };
       queue.length = 0;
       break;
+    case "relive": {
+      if (action.tracks.length === 0) return;
+      session.replaced = {
+        ...(current ? { current: { ...plainTrack(current), startSec: derivePosition(session) } } : {}),
+        queue: [...queue],
+        atMs: Date.now(),
+      };
+      note = {
+        kind: "relive",
+        startMs: action.startMs,
+        count: action.tracks.length,
+        replaced: queue.length + (current ? 1 : 0),
+        ...by,
+      };
+      queue.splice(0, queue.length, ...action.tracks.map((t) => ({ ...t, ...knownLength(t) })));
+      advance(session, true, skipEnd(opts));
+      scheduleAdvance(session);
+      break;
+    }
+    case "unrelive": {
+      const replaced = session.replaced;
+      if (!replaced || Date.now() - replaced.atMs > RELIVE_UNDO_MS) return;
+      session.replaced = undefined;
+      queue.splice(0, queue.length, ...(replaced.current ? [replaced.current] : []), ...replaced.queue);
+      // What played before picks up where it was; with nothing playing before, playback stops.
+      if (replaced.current || current) advance(session, Boolean(replaced.current), skipEnd(opts));
+      scheduleAdvance(session);
+      note = { kind: "unrelive", count: replaced.queue.length + (replaced.current ? 1 : 0), ...by };
+      break;
+    }
     case "shuffle":
       if (queue.length < 2) return;
       for (let i = queue.length - 1; i > 0; i--) {

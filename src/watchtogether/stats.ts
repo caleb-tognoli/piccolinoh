@@ -2,7 +2,8 @@
 // period. Stats are per guild, across all its channels' rooms. Only plays that
 // ended count; the one playing now joins once it does. Opted-out people were
 // stored as NULL from then on, so they simply don't show. Only works while the
-// store has a database open.
+// store has a database open. Replayed plays (pastSessions.ts) count as plays
+// and listening, but not toward their adder's picks.
 import type { DatabaseSync } from "node:sqlite";
 import { isStatsOptedOut } from "./plays.js";
 
@@ -193,7 +194,7 @@ export function serverStats(guildId: string, period: Period, nowMs = Date.now())
     .prepare(
       `${PERIOD_PLAYS}
        SELECT added_by, SUM(${COUNTED}) AS plays, SUM(outcome = 'finished') AS finished, SUM(outcome = 'skipped') AS skipped
-       FROM p WHERE added_by IS NOT NULL
+       FROM p WHERE added_by IS NOT NULL AND replayed = 0
        GROUP BY added_by HAVING plays > 0 ORDER BY plays DESC, finished DESC, added_by LIMIT ${TOP}`,
     )
     .all(...args) as { added_by: string; plays: number; finished: number; skipped: number }[];
@@ -238,7 +239,7 @@ export function personalStats(guildId: string, userId: string, period: Period, n
       `${PERIOD_PLAYS}
        SELECT COALESCE(SUM(${COUNTED}), 0) AS plays, COALESCE(SUM(outcome = 'finished'), 0) AS finished,
               COALESCE(SUM(outcome = 'skipped'), 0) AS skipped
-       FROM p WHERE added_by = ?`,
+       FROM p WHERE added_by = ? AND replayed = 0`,
     )
     .get(...args, userId) as { plays: number; finished: number; skipped: number };
   const { skips } = d

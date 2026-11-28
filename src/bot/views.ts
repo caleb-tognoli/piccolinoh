@@ -47,6 +47,8 @@ export const ID = {
   playlists: "playlists",
   /** `stats:p:<period>:<server|userId>` switches a card's period; `stats:me:<period>` shows the clicker's own. */
   stats: "stats",
+  /** `relive:undo` on a /relive reply. */
+  relive: "relive",
 } as const;
 
 export type PlayerOp = "toggle" | "skip" | "join";
@@ -151,6 +153,12 @@ export function describe(action: LastAction): string {
       return `turned autoplay ${action.enabled ? "on" : "off"}`;
     case "playlistDelete":
       return `deleted playlist **${esc(action.name)}** (${plural(action.count, "track")})`;
+    case "relive": {
+      const replaced = action.replaced > 0 ? ` · replaced ${plural(action.replaced, "track")}` : "";
+      return `replayed the session from <t:${Math.floor(action.startMs / 1000)}:f> (${plural(action.count, "track")})${replaced}`;
+    }
+    case "unrelive":
+      return `undid the replay · put back ${plural(action.count, "track")}`;
   }
 }
 
