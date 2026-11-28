@@ -1,5 +1,6 @@
 import { Play, Search } from "lucide-preact";
 import { canEdit } from "../playlists";
+import { rights } from "../rights";
 import { connected, fullscreen, sendControl, session } from "../store";
 import { Button } from "../ui/Button";
 import { openBox } from "../commandBox";
@@ -24,9 +25,11 @@ export function EmptyStage() {
               Autoplay is off. Up next: <span class="text-ink">{next.title}</span>
             </p>
           </div>
-          <Button variant="primary" disabled={!connected.value} onClick={() => sendControl({ kind: "skip" })}>
-            <Play class="size-4" fill="currentColor" /> Play next
-          </Button>
+          {rights.value.control && (
+            <Button variant="primary" disabled={!connected.value} onClick={() => sendControl({ kind: "skip" })}>
+              <Play class="size-4" fill="currentColor" /> Play next
+            </Button>
+          )}
         </>
       ) : (
         <NothingYet />

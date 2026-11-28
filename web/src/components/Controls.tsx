@@ -25,13 +25,14 @@ import {
   toggleTheater,
   volume,
 } from "../store";
+import { mayHandle, rights } from "../rights";
 import { Button } from "../ui/Button";
 import { cn } from "../ui/cn";
 
 /** Play/pause and skip for the whole room. */
 export function Transport({ class: className }: { class?: string }) {
   const current = session.value?.current;
-  if (!current) return null;
+  if (!current || !rights.value.control) return null;
 
   const paused = current.pausedAtPositionSec != null;
   return (
@@ -44,9 +45,11 @@ export function Transport({ class: className }: { class?: string }) {
       >
         {paused ? <Play class="size-5" fill="currentColor" /> : <Pause class="size-5" fill="currentColor" />}
       </Button>
-      <Button variant="ghost" icon aria-label="Skip" title="Skip" onClick={() => sendControl({ kind: "skip" })}>
-        <SkipForward class="size-5" />
-      </Button>
+      {mayHandle(current) && (
+        <Button variant="ghost" icon aria-label="Skip" title="Skip" onClick={() => sendControl({ kind: "skip" })}>
+          <SkipForward class="size-5" />
+        </Button>
+      )}
     </fieldset>
   );
 }
@@ -57,13 +60,15 @@ export function Transport({ class: className }: { class?: string }) {
  */
 export function AutoplayStatus() {
   if (session.value?.autoplay ?? true) return null;
+  // Only DJs may turn it back on; the others still see that it's off.
+  const dj = rights.value.dj;
   return (
     <button
       type="button"
-      disabled={!connected.value}
+      disabled={!connected.value || !dj}
       onClick={() => sendControl({ kind: "autoplayOn" })}
       class="group inline-flex min-w-0 cursor-pointer items-center gap-1.5 rounded-full bg-warning/15 px-2.5 py-1 text-xs font-medium text-warning transition-colors hover:bg-warning/25 focus-visible:outline-2 focus-visible:outline-warning disabled:cursor-default disabled:opacity-60"
-      title="The room stops after this video. Click to turn autoplay back on."
+      title={dj ? "The room stops after this video. Click to turn autoplay back on." : "The room stops after this video."}
     >
       <SquareStop class="size-3.5 shrink-0 group-hover:hidden group-focus-visible:hidden" />
       <Play class="hidden size-3.5 shrink-0 group-hover:block group-focus-visible:block" fill="currentColor" />

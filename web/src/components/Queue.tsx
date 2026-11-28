@@ -8,6 +8,7 @@ import { clock, endLabel, momentLine } from "../lib/pastSessions";
 import { shiftFor, useListDrag } from "../lib/listDrag";
 import type { Track } from "../protocol";
 import { canEdit } from "../playlists";
+import { mayHandle, rights } from "../rights";
 import { connected, hideToast, sendControl, session, showToast } from "../store";
 import { Button } from "../ui/Button";
 import { cn } from "../ui/cn";
@@ -132,7 +133,7 @@ export function Queue() {
               label="Save what's playing and the queue to a playlist"
               class="-my-1.5"
             />
-            {canEdit.value && <QueueMenu count={queue.length} class="-my-1.5" />}
+            {canEdit.value && rights.value.dj && <QueueMenu count={queue.length} class="-my-1.5" />}
           </span>
         ) : undefined
       }
@@ -186,6 +187,8 @@ export function Queue() {
                   const offset = drag ? (dragging ? drag.offsetY : shiftFor(drag, index)) : 0;
                   // Estimates follow the queue's real order, so they're left out mid-drag.
                   const startSec = drag ? undefined : starts?.[index];
+                  // Someone else's track is only a DJ's to move or remove, where the server has a DJ role.
+                  const handled = mayHandle(track);
                   return (
                     <li
                       key={`${index}-${track.videoId}`}
@@ -202,7 +205,7 @@ export function Queue() {
                         data-handle
                         aria-label={`Move ${track.title} (arrow keys)`}
                         title="Drag to reorder"
-                        disabled={!canReorder}
+                        disabled={!canReorder || !handled}
                         class={cn(
                           "flex h-10 w-5 shrink-0 touch-none items-center justify-center rounded text-muted/60 hover:text-ink disabled:invisible",
                           dragging ? "cursor-grabbing text-ink" : "cursor-grab",
@@ -252,17 +255,19 @@ export function Queue() {
                       </div>
                       <div class={ROW_ACTIONS}>
                         <TrackMenu track={{ ...track, atSec: () => track.startSec }} />
-                        <Button
-                          variant="ghost"
-                          size="xs"
-                          icon
-                          aria-label={`Remove ${track.title}`}
-                          title="Remove"
-                          disabled={!connected.value || drag != null}
-                          onClick={() => removeTrack(index, track.title, track.videoId)}
-                        >
-                          <X class="size-4" />
-                        </Button>
+                        {handled && (
+                          <Button
+                            variant="ghost"
+                            size="xs"
+                            icon
+                            aria-label={`Remove ${track.title}`}
+                            title="Remove"
+                            disabled={!connected.value || drag != null}
+                            onClick={() => removeTrack(index, track.title, track.videoId)}
+                          >
+                            <X class="size-4" />
+                          </Button>
+                        )}
                       </div>
                     </li>
                   );

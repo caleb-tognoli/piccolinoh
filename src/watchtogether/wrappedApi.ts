@@ -2,11 +2,11 @@
 // link and, optionally, the join tokens this browser keeps (never in a URL):
 // one from the same server adds that person's own cards.
 import { z } from "zod";
-import { config } from "../config.js";
 import { verifyJoinTokenForGuild } from "../joinToken.js";
 import { logger } from "../logger.js";
 import { verifyWrappedLink } from "../wrappedLink.js";
 import { periodFromKey } from "./calendar.js";
+import { zoneFor } from "./settings.js";
 import {
   type SiteWrapped,
   type SiteWrappedYou,
@@ -38,21 +38,22 @@ export async function wrappedReply(body: unknown, nowMs = Date.now()): Promise<W
   const parsed = wrappedRequestSchema.safeParse(body);
   if (!parsed.success) return { status: 400, body: { error: "Bad request." } };
   const link = verifyWrappedLink(parsed.data.t, nowMs);
-  const period = link && periodFromKey(link.period, config.STATS_TIMEZONE);
-  if (!link || !period) {
+  const zone = link && (link.timeZone ?? zoneFor(link.guildId));
+  const period = link && zone && periodFromKey(link.period, zone);
+  if (!link || !zone || !period) {
     return { status: 403, body: { error: "This Wrapped link is invalid or has expired. Run /wrapped in Discord for a new one." } };
   }
   if (!wrappedOpen()) return { status: 503, body: { error: "Wrapped isn't available right now." } };
 
   const scope = { guildId: link.guildId, ...(link.roomId ? { roomId: link.roomId } : {}) };
   try {
-    const site = await wrappedForBrowser(link.guildId, wrapped(scope, period, config.STATS_TIMEZONE, nowMs));
+    const site = await wrappedForBrowser(link.guildId, wrapped(scope, period, zone, nowMs));
     const who = (parsed.data.me ?? []).map((t) => verifyJoinTokenForGuild(t, link.guildId)).find((id) => id !== null);
     return {
       status: 200,
       body: {
         wrapped: site,
-        timeZone: config.STATS_TIMEZONE,
+        timeZone: zone,
         ...(link.guildName ? { guildName: link.guildName } : {}),
         ...(link.channelName ? { channelName: link.channelName } : {}),
         ...(who ? { you: { name: who.name, ...youForBrowser(wrappedYou(scope, period, who.userId)) } } : {}),

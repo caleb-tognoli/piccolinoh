@@ -168,6 +168,8 @@ export function describe(action: LastAction): string {
       return `turned autoplay ${action.enabled ? "on" : "off"}`;
     case "playlistDelete":
       return `deleted playlist **${esc(action.name)}** (${plural(action.count, "track")})`;
+    case "settings":
+      return `changed this server's settings: ${action.changes.join(" · ")}`;
     case "relive": {
       const replaced = action.replaced > 0 ? ` · replaced ${plural(action.replaced, "track")}` : "";
       return `replayed the session from <t:${Math.floor(action.startMs / 1000)}:f> (${plural(action.count, "track")})${replaced}`;

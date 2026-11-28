@@ -1,4 +1,4 @@
-// The member lookups behind signing in on the site (src/watchtogether/members.ts):
+// The member lookups behind signing in on the site and its DJ rules (src/watchtogether/members.ts):
 // a fresh fetch of the member (the bot has no members intent, so cached ones
 // don't follow role changes), kept for a minute, misses included, so the
 // start page's refreshes don't hammer Discord.
@@ -25,6 +25,8 @@ export function botMembers(client: Client): MemberService {
     return {
       name: member.displayName,
       guildName: guild.name,
+      roleIds: [...member.roles.cache.keys()],
+      admin: member.permissions.has(PermissionFlagsBits.ManageGuild),
       canView(channelId) {
         let view = views.get(channelId);
         if (!view) views.set(channelId, (view = canView(member, channelId)));
@@ -48,6 +50,14 @@ export function botMembers(client: Client): MemberService {
   }
 
   return {
+    roles(guildId) {
+      const guild = client.guilds.cache.get(guildId);
+      if (!guild) return [];
+      return [...guild.roles.cache.values()]
+        .filter((r) => r.id !== guild.id && !r.managed)
+        .sort((a, b) => b.position - a.position)
+        .map((r) => ({ id: r.id, name: r.name }));
+    },
     member(guildId, userId) {
       const key = `${guildId}:${userId}`;
       const now = Date.now();

@@ -6,7 +6,8 @@ import { formatLength } from "../lib/format";
 import { serverNow, trackPosition } from "../net";
 import { act, canEdit } from "../playlists";
 import type { CurrentTrack, PlayedTrack } from "../protocol";
-import { connected, showToast } from "../store";
+import { mayHandle } from "../rights";
+import { connected, session, showToast } from "../store";
 import { Button } from "../ui/Button";
 import { cn } from "../ui/cn";
 import { Menu, MENU_ITEM } from "../ui/Menu";
@@ -88,7 +89,7 @@ function ReplayButton({ track, playing = false }: { track: Replayable; playing?:
       </Button>
       {open && button.current && (
         <Menu anchor={button.current} onClose={() => setOpen(false)}>
-          {!playing && (
+          {!playing && mayHandle(session.value?.current) && (
             <button type="button" role="menuitem" class={MENU_ITEM} onClick={() => pick("now")}>
               <Play class="size-4 text-muted" /> Play now
             </button>

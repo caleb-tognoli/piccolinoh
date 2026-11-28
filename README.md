@@ -69,7 +69,7 @@ them up in the server's members.
 
 `/wrapped` reads it by calendar month, quarter or year instead
 (`src/watchtogether/wrapped.ts`), for one channel's room or the whole server,
-in the `STATS_TIMEZONE` zone: the same counts and top lists, plus the longest
+in the server's time zone (`/settings`, else `STATS_TIMEZONE`): the same counts and top lists, plus the longest
 listening session (no break over 15 minutes), the busiest day, the peak hour,
 the first song, the most skipped and most replayed tracks, and the DJ whose
 picks finish most (10 or more ended). It says when a period is still running,
@@ -175,9 +175,31 @@ once most of the room has.
 | `/privacy <count_me>` | Whether your listening and picks count in this server's stats (ephemeral) |
 | `/stats [member] [period]` | The server's top tracks, artists, DJs and listeners (public), or one person's (ephemeral), with period buttons |
 | `/relive <session>` | Replay a past listening session of the server, replacing the queue; `session` autocompletes (see above) |
+| `/settings [timezone] [dj_role] [guests]` | This server's settings (see below); changing them takes Manage Server |
 | `/wrapped [period] [server]` | This channel's month, quarter or year in music (the whole server's with `server:True`), posted with a link to the story on the site; `period` autocompletes, default this month so far |
 
 Queued tracks show who added them, in Discord and on the site.
+
+### Server settings
+
+`/settings` (offered to people with Manage Server; also in the site's command
+box) keeps three things per server (`src/watchtogether/settings.ts`), and with
+nothing filled in shows them:
+
+- **timezone**: where stats and Wrapped start their days, months and hours
+  (autocompletes; `default` goes back to `STATS_TIMEZONE`). A Wrapped link keeps
+  the zone it was made with.
+- **dj_role**: with a role set, skipping or removing or moving other people's
+  tracks, seeking, clearing, shuffling, replaying past sessions, "play now" and
+  autoplay are for that role and people with Manage Server
+  (`src/watchtogether/rights.ts`). Anyone may still add, pause and resume, skip
+  past a sponsor read, and skip, remove or move their own tracks. The site hides
+  what someone may not do; Discord answers "Only DJs can … here." A deleted role
+  is dropped.
+- **guests**: whether site visitors without a Discord sign-in or join link may
+  use the controls (the default) or only watch.
+
+A change is posted in the channel like any other action.
 
 ## Playlists
 

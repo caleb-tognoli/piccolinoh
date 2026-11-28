@@ -1,8 +1,8 @@
 // /wrapped: a calendar month, quarter or year of this channel's music (or the
 // whole server's), posted for everyone with a link to the story on the site.
 import type { AutocompleteInteraction } from "discord.js";
-import { config } from "../config.js";
 import { type CalendarPeriod, periodContaining, periodFromKey } from "../watchtogether/calendar.js";
+import { zoneFor } from "../watchtogether/settings.js";
 import { sessionsForGuild } from "../watchtogether/store.js";
 import { wrapped, wrappedIsEmpty, wrappedOpen, wrappedPeriods, type WrappedScope } from "../watchtogether/wrapped.js";
 import { WRAPPED_UNAVAILABLE as UNAVAILABLE } from "../watchtogether/wrappedLinks.js";
@@ -42,7 +42,7 @@ export const wrappedCommand: Command = {
 
   async execute(interaction, session) {
     if (!wrappedOpen()) return interaction.reply(ephemeral(UNAVAILABLE));
-    const zone = config.STATS_TIMEZONE;
+    const zone = zoneFor(interaction.guildId);
     const serverWide = interaction.options.getBoolean("server") ?? false;
     const scope: WrappedScope = serverWide ? { guildId: interaction.guildId } : { guildId: interaction.guildId, roomId: session.id };
     const period = choosePeriod(interaction.options.getString("period"), wrappedPeriods(scope, zone), zone);
@@ -59,6 +59,7 @@ export const wrappedCommand: Command = {
           period: period.key,
           guildName: interaction.guild.name,
           ...(!serverWide && channelName ? { channelName } : {}),
+          timeZone: zone,
         });
     return interaction.reply({
       ...wrappedView(w, where, token && wrappedUrl(token), zone),
@@ -70,7 +71,7 @@ export const wrappedCommand: Command = {
     if (!wrappedOpen()) return interaction.respond([]);
     const serverWide = interaction.options.getBoolean("server") ?? false;
     const scope = serverWide ? { guildId: interaction.guildId } : channelScope(interaction.guildId, interaction.channelId);
-    const offered = scope ? wrappedPeriods(scope, config.STATS_TIMEZONE) : [];
+    const offered = scope ? wrappedPeriods(scope, zoneFor(interaction.guildId)) : [];
     return interaction.respond(periodChoices(offered, interaction.options.getFocused()));
   },
 };

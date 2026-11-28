@@ -18,6 +18,13 @@ const FIELD = "flex h-8 w-full min-w-0 items-center overflow-hidden rounded-md b
 const FIELD_LABEL = "shrink-0 border-r border-line px-2 text-xs text-muted";
 const FIELD_INPUT = "h-full min-w-0 flex-1 bg-transparent px-2 outline-none placeholder:text-muted/60";
 
+/** The browser's time zones, for /settings: "default" puts back the server's. */
+let zones: string[] | undefined;
+function timeZones(): string[] {
+  zones ??= ["default", "UTC", ...Intl.supportedValuesOf("timeZone").filter((z) => z !== "UTC")];
+  return zones;
+}
+
 /** The arguments as the server wants them: numbers for integers, unset fields left out. */
 function toArgs(command: SiteCommand, values: Record<string, Value>): Record<string, string | number | boolean> {
   const args: Record<string, string | number | boolean> = {};
@@ -234,16 +241,16 @@ function Field({
         placeholder={integer ? [option.min, option.max].every((n) => n !== undefined) ? `${option.min}–${option.max}` : "number" : option.description}
         aria-label={`${option.name}: ${option.description}`}
         maxLength={option.type === "string" ? option.maxLength : undefined}
-        list={option.type === "string" && option.autocomplete === "playlist" ? listId : undefined}
+        list={option.type === "string" && option.autocomplete ? listId : undefined}
         class={FIELD_INPUT}
         onInput={(e) => onChange(e.currentTarget.value)}
         onKeyDown={onKeyDown}
       />
-      {option.type === "string" && option.autocomplete === "playlist" && (
+      {option.type === "string" && option.autocomplete && (
         <datalist id={listId}>
-          {playlists.value.map((p) => (
-            <option key={p.id} value={p.name} />
-          ))}
+          {option.autocomplete === "playlist"
+            ? playlists.value.map((p) => <option key={p.id} value={p.name} />)
+            : timeZones().map((zone) => <option key={zone} value={zone} />)}
         </datalist>
       )}
       {remove}

@@ -161,7 +161,7 @@ export type CommandOption = { name: string; description: string; required?: bool
       type: "string";
       maxLength?: number;
       choices?: CommandChoice[];
-      autocomplete?: "playlist";
+      autocomplete?: "playlist" | "timezone";
       /** Its choices depend on the room and the other options: ask for them with a `commandChoices` request. */
       loadChoices?: true;
     }
@@ -251,10 +251,17 @@ export type ClientMessage =
 export interface PresenceMember {
   id: string;
   displayName?: string;
+  /** Has the server's DJ role (or Manage Server), where it has one. */
+  dj?: true;
 }
 
 export type ServerMessage =
-  | { type: "welcome"; clientId: string; canEdit: boolean; joinToken?: string }
+  /** `userId`: this browser's own Discord id, when it has one. */
+  | { type: "welcome"; clientId: string; canEdit: boolean; userId?: string; joinToken?: string }
+  /** What it may do now: sent after welcome and whenever the server's settings change. */
+  | { type: "rights"; rights: { control: boolean; dj: boolean; admin: boolean } }
+  /** A control it sent was refused (the DJ rules), and why. */
+  | { type: "refused"; error: string }
   | { type: "playlists"; playlists: PlaylistSummary[] }
   | { type: "playlist"; playlist: PlaylistDetail }
   | { type: "playlistGone"; playlistId: number }

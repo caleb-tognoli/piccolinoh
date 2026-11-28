@@ -4,6 +4,7 @@ import { SEGMENT_TITLES, segmentAt } from "../lib/segments";
 import { formatLength, formatSec } from "../lib/format";
 import { trackPosition } from "../net";
 import type { Chapter, CurrentTrack } from "../protocol";
+import { rights } from "../rights";
 import { connected, sendControl, session, showRemaining, toggleRemaining } from "../store";
 import { cn } from "../ui/cn";
 
@@ -73,7 +74,8 @@ export function Progress({ track }: { track: CurrentTrack }) {
   const paused = track.pausedAtPositionSec != null;
   const duration = track.durationSec;
   // Until a track's length is known there's nothing to seek along.
-  const enabled = connected.value && duration > 0;
+  // Seeking moves everyone: where the server has a DJ role, it's a DJ's.
+  const enabled = connected.value && duration > 0 && rights.value.dj;
 
   useTicker(!paused);
 

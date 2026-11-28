@@ -6,15 +6,17 @@
 // /wrapped and /relive share their definition with Discord, but Discord
 // answers them its own way (wrapped.ts, relive.ts); `run` here is the site's.
 import type { CommandChoice, CommandOption } from "../watchtogether/commandService.js";
-import { applyControl, type ControlOptions, setAutoplay } from "../watchtogether/control.js";
+import { applyControl, type ControlAction, type ControlOptions, setAutoplay } from "../watchtogether/control.js";
 import { listPastSessions, pastSessionsOpen, relive } from "../watchtogether/pastSessions.js";
 import { type AddResult, addTracks, findPlaylist, MAX_NAME_LENGTH, MAX_TRACKS, queuePlaylist } from "../watchtogether/playlists.js";
 import { isStatsOptedOut, setStatsOptOut } from "../watchtogether/plays.js";
+import { type Actor, refusal } from "../watchtogether/rights.js";
 import type { LastAction, Session, Track } from "../watchtogether/session.js";
 import { drawThrowbacks, parseDate, statsOpen, THROWBACK_MIN_DAYS, THROWBACK_REST_DAYS } from "../watchtogether/stats.js";
 import { derivePosition } from "../watchtogether/timeline.js";
 import { periodLabel, roomPeriods, roomWrapped } from "../watchtogether/wrappedLinks.js";
 import { sessionChoices } from "./pastSessionChoices.js";
+import { settingsSpec } from "./settingsSpec.js";
 import { type ResolveResult, resolveArtist, resolveInput } from "./resolver.js";
 import { parseSeek } from "./time.js";
 import { esc, formatDuration, plural } from "./views.js";
@@ -31,6 +33,8 @@ export interface CommandContext {
   name?: string;
   /** Discord user id; commands that change playlists or settings need one. */
   userId?: string;
+  /** Who they are to the DJ rules (rights.ts); absent, nothing is refused. */
+  actor?: Actor;
   /** The caller reports the action itself (Discord's reply is the log line). */
   silent?: boolean;
   /**
@@ -67,8 +71,9 @@ export type Outcome = string | LastAction;
 
 const result = (outcome: Outcome): CommandResult => (typeof outcome === "string" ? { error: outcome } : { action: outcome });
 
-export function controlOptions(ctx: Pick<CommandContext, "name" | "userId" | "silent">): ControlOptions {
+export function controlOptions(ctx: Pick<CommandContext, "name" | "userId" | "silent" | "actor">): ControlOptions {
   return {
+    ...(ctx.actor ? { actor: ctx.actor } : {}),
     ...(ctx.name ? { by: ctx.name } : {}),
     ...(ctx.userId ? { userId: ctx.userId } : {}),
     ...(ctx.silent ? { silent: true } : {}),
@@ -77,28 +82,35 @@ export function controlOptions(ctx: Pick<CommandContext, "name" | "userId" | "si
 
 // Session changes shared by commands and Discord's player buttons.
 
+/** Applies `action` unless the DJ rules refuse it: why not, or what happened. */
+function control(session: Session, action: ControlAction, opts: ControlOptions): Outcome {
+  return refusal(session, action, opts.actor) ?? applyControl(session, action, opts)!;
+}
+
 export function pause(session: Session, opts: ControlOptions): Outcome {
   if (!session.current) return "Nothing to pause.";
   if (session.current.pausedAtPositionSec != null) return "Already paused.";
-  return applyControl(session, { kind: "pause" }, opts)!;
+  return control(session, { kind: "pause" }, opts);
 }
 
 export function resume(session: Session, opts: ControlOptions): Outcome {
   if (session.current?.pausedAtPositionSec == null) return "Nothing to resume.";
-  return applyControl(session, { kind: "play" }, opts)!;
+  return control(session, { kind: "play" }, opts);
 }
 
 export function seek(session: Session, input: string, opts: ControlOptions): Outcome {
   if (!session.current) return "Nothing playing to seek in.";
+  const refused = refusal(session, { kind: "seek", toSec: 0 }, opts.actor);
+  if (refused) return refused;
   const toSec = parseSeek(input, derivePosition(session));
   if (toSec === null) return "Use a time like `1:23`, `83`, `+30` or `-10`.";
   if (session.current.durationSec > 0 && toSec > session.current.durationSec) return `That's past the end (${formatDuration(session.current.durationSec)}).`;
-  return applyControl(session, { kind: "seek", toSec }, opts)!;
+  return control(session, { kind: "seek", toSec }, opts);
 }
 
 export function skip(session: Session, opts: ControlOptions): Outcome {
   if (!session.current && session.queue.length === 0) return "Nothing to skip.";
-  return applyControl(session, { kind: "skip" }, opts)!;
+  return control(session, { kind: "skip" }, opts);
 }
 
 /** Queues a lookup's tracks; its log line says what didn't make it ("12 of 14 tracks · 2 not found"). */
@@ -321,7 +333,7 @@ export const commandSpecs: CommandSpec[] = [
     run(ctx, args) {
       const position = int(args, "position")!;
       if (!ctx.session.queue[position - 1]) return { error: `No video at position ${position}.` };
-      return result(applyControl(ctx.session, { kind: "remove", index: position - 1 }, controlOptions(ctx))!);
+      return result(control(ctx.session, { kind: "remove", index: position - 1 }, controlOptions(ctx)));
     },
   },
   {
@@ -338,7 +350,7 @@ export const commandSpecs: CommandSpec[] = [
       const size = ctx.session.queue.length;
       if (from > size || to > size) return { error: `The queue has ${size} video${size === 1 ? "" : "s"}; position out of range.` };
       if (from === to) return { error: "Source and target are the same position." };
-      return result(applyControl(ctx.session, { kind: "reorder", from: from - 1, to: to - 1 }, controlOptions(ctx))!);
+      return result(control(ctx.session, { kind: "reorder", from: from - 1, to: to - 1 }, controlOptions(ctx)));
     },
   },
   {
@@ -348,7 +360,7 @@ export const commandSpecs: CommandSpec[] = [
     site: "named",
     run(ctx) {
       if (ctx.session.queue.length === 0) return { error: "Queue is already empty." };
-      return result(applyControl(ctx.session, { kind: "clear" }, controlOptions(ctx))!);
+      return result(control(ctx.session, { kind: "clear" }, controlOptions(ctx)));
     },
   },
   {
@@ -358,7 +370,7 @@ export const commandSpecs: CommandSpec[] = [
     site: "named",
     run(ctx) {
       if (ctx.session.queue.length < 2) return { error: "Not enough videos in the queue to shuffle." };
-      return result(applyControl(ctx.session, { kind: "shuffle" }, controlOptions(ctx))!);
+      return result(control(ctx.session, { kind: "shuffle" }, controlOptions(ctx)));
     },
   },
   {
@@ -369,6 +381,8 @@ export const commandSpecs: CommandSpec[] = [
     run(ctx, args) {
       const enabled = bool(args, "enabled")!;
       if (ctx.session.autoplay === enabled) return { error: `Autoplay is already ${enabled ? "on" : "off"}.` };
+      const refused = refusal(ctx.session, { kind: "autoplay" }, ctx.actor);
+      if (refused) return { error: refused };
       return result(setAutoplay(ctx.session, enabled, controlOptions(ctx))!);
     },
   },
@@ -478,6 +492,7 @@ export const commandSpecs: CommandSpec[] = [
       return { message: typeof added === "string" ? added : addedMessage(added) };
     },
   },
+  settingsSpec,
 ];
 
 /** "seek" or "playlist play": how a command is named on the site. */

@@ -6,7 +6,8 @@ const optional = z.preprocess(
   z.string().min(1).optional(),
 );
 
-function isTimeZone(zone: string): boolean {
+/** Whether `zone` is an IANA time zone this host knows. */
+export function isTimeZone(zone: string): boolean {
   try {
     new Intl.DateTimeFormat("en-US", { timeZone: zone });
     return true;

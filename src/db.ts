@@ -92,6 +92,16 @@ const MIGRATIONS: string[] = [
   // 6: plays queued by replaying a past session (pastSessions.ts). They count
   // as plays and listening, but not toward their adder's picks.
   `ALTER TABLE plays ADD COLUMN replayed INTEGER NOT NULL DEFAULT 0;`,
+  // 7: a server's own settings (settings.ts), set by its admins with /settings.
+  // A missing row, or a NULL, means the default.
+  `CREATE TABLE guild_settings (
+     guild_id    TEXT PRIMARY KEY,
+     time_zone   TEXT,
+     dj_role_id  TEXT,
+     guests      TEXT NOT NULL DEFAULT 'control' CHECK (guests IN ('control', 'view')),
+     updated_at  INTEGER NOT NULL,
+     updated_by  TEXT
+   );`,
 ];
 
 /** Opens (creating if needed) the database at `file`, or in memory for ":memory:", and migrates it. */

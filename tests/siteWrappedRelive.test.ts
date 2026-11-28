@@ -3,6 +3,7 @@
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { plainText, siteCommands } from "../src/bot/siteCommands.js";
+import { config } from "../src/config.js";
 import { openDatabase } from "../src/db.js";
 import { MIN_TRACKS } from "../src/watchtogether/pastSessions.js";
 import { setViewerSource } from "../src/watchtogether/plays.js";
@@ -69,6 +70,7 @@ describe("Wrapped links for the Stats panel", () => {
       period: "2026-11",
       guildName: "Piccolo Club",
       channelName: "music",
+      timeZone: config.STATS_TIMEZONE,
     });
   });
 
@@ -77,7 +79,7 @@ describe("Wrapped links for the Stats panel", () => {
     // The current month, quarter and year first, then the ones before (as Discord's /wrapped offers them).
     expect(links.map((l) => l.key)).toEqual(["2026-11", "2026-Q4", "2026", "2026-09", "2026-Q3"]);
     const september = links.find((l) => l.key === "2026-09")!;
-    expect(verifyWrappedLink(tokenOf(september.url))).toEqual({ guildId: "g1", period: "2026-09", guildName: "Piccolo Club" });
+    expect(verifyWrappedLink(tokenOf(september.url))).toEqual({ guildId: "g1", period: "2026-09", guildName: "Piccolo Club", timeZone: config.STATS_TIMEZONE });
   });
 
   it("offers nothing where nothing played", () => {

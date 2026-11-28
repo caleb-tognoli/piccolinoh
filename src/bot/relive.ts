@@ -10,6 +10,7 @@ import {
 } from "discord.js";
 import { RELIVE_UNDO_MS } from "../watchtogether/control.js";
 import { listPastSessions, pastSessionsOpen, relive, unrelive } from "../watchtogether/pastSessions.js";
+import { refusal } from "../watchtogether/rights.js";
 import type { Session } from "../watchtogether/session.js";
 import { RELIVE_UNAVAILABLE as UNAVAILABLE } from "./commandSpecs.js";
 import { type Command, ephemeral, lineReply, playerBelow, sharedSlash, who } from "./commands.js";
@@ -56,7 +57,11 @@ export const reliveCommand: Command = {
 /** The Undo button on a /relive reply. */
 export async function onReliveClick(click: Click, session: Session, op: string): Promise<unknown> {
   if (op !== "undo") return undefined;
-  const outcome = unrelive(session, { ...who(click), silent: true });
+  const opts = who(click);
+  // Someone who may not undo it gets told so; the button stays for those who may.
+  const refused = refusal(session, { kind: "unrelive" }, opts.actor);
+  if (refused) return click.reply(ephemeral(refused));
+  const outcome = unrelive(session, { ...opts, silent: true });
   if (typeof outcome === "string") {
     await click.update({ components: [] });
     return click.followUp(ephemeral(outcome));

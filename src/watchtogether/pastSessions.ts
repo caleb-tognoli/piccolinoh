@@ -6,6 +6,7 @@
 // while the store has a database open.
 import type { DatabaseSync } from "node:sqlite";
 import { applyControl, type ControlOptions } from "./control.js";
+import { refusal } from "./rights.js";
 import type { LastAction, Moment, MomentEnd, Session, Track } from "./session.js";
 import { LEFT_NAME, namesFor } from "./stats.js";
 
@@ -243,6 +244,9 @@ export const TOO_LATE = "Too late to undo the replay.";
 /** Replays session `id` in `room`, replacing its queue: an error message, or what was done. */
 export async function relive(room: Session, id: number, opts: ControlOptions): Promise<string | LastAction> {
   if (!pastSessionsOpen()) return "Past sessions aren't available right now.";
+  // Checked before the slow part; replaying and undoing one fall under the same rule.
+  const refused = refusal(room, { kind: "unrelive" }, opts.actor);
+  if (refused) return refused;
   const found = pastSession(room.guildId, id);
   if (!found) return GONE;
   const tracks = await replayTracks(room.guildId, found.session, found.plays);
@@ -251,5 +255,7 @@ export async function relive(room: Session, id: number, opts: ControlOptions): P
 
 /** Undoes the room's latest replay: an error message, or what was done. */
 export function unrelive(room: Session, opts: ControlOptions): string | LastAction {
+  const refused = refusal(room, { kind: "unrelive" }, opts.actor);
+  if (refused) return refused;
   return applyControl(room, { kind: "unrelive" }, opts) ?? TOO_LATE;
 }

@@ -3,6 +3,7 @@ import { config } from "../config.js";
 import { logger } from "../logger.js";
 import { setOAuthClientId } from "../watchtogether/auth.js";
 import { setMemberService } from "../watchtogether/members.js";
+import { roleDeleted } from "../watchtogether/settings.js";
 import { setNameSource } from "../watchtogether/stats.js";
 import { closeRoom, forgetGuild, getOrCreateRoom, renameRoom, sessionsForGuild } from "../watchtogether/store.js";
 import { setGuildNameSource } from "../watchtogether/wrappedLinks.js";
@@ -14,9 +15,10 @@ import { forgetPlayer } from "./player.js";
 import { playlistCommand } from "./playlists.js";
 import { statsCommand } from "./stats.js";
 import { reliveCommand } from "./relive.js";
+import { settingsCommand } from "./settings.js";
 import { wrappedCommand } from "./wrapped.js";
 
-const commands = [...basics, playlistCommand, statsCommand, wrappedCommand, reliveCommand];
+const commands = [...basics, playlistCommand, statsCommand, wrappedCommand, reliveCommand, settingsCommand];
 /** How long the site waits on Discord for the names in its stats. */
 const NAMES_TIMEOUT_MS = 5_000;
 const byName = new Map(commands.map((c) => [c.data.name, c]));
@@ -94,6 +96,8 @@ export async function startBot(): Promise<Client> {
     if (!channel.isDMBased()) renameRoom(channel.id, channel.name);
   });
   client.on(Events.ThreadUpdate, (_old, thread) => renameRoom(thread.id, thread.name));
+  // A deleted DJ role leaves the server without one, rather than with nobody able to skip.
+  client.on(Events.GuildRoleDelete, (role) => roleDeleted(role.guild.id, role.id));
 
   client.on(Events.InteractionCreate, async (interaction) => {
     if (!interaction.inCachedGuild()) return;

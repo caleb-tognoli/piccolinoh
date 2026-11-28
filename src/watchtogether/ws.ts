@@ -13,6 +13,8 @@ import { membership } from "./members.js";
 import { recordListener, setViewerSource } from "./plays.js";
 import { ensureSegments } from "./segments.js";
 import { clientMessageSchema } from "./protocol.js";
+import { refusal, rightsOf, siteActor } from "./rights.js";
+import { getSettings, onSettingsChange } from "./settings.js";
 import { onSessionChange, serializeForClient, type Session } from "./session.js";
 import { getSession, sessionsForGuild } from "./store.js";
 
@@ -35,6 +37,8 @@ interface Client {
   following?: number;
   /** Videos it looked up lately, so it can queue or save them by id. */
   lookups: Map<string, LookupEntry>;
+  /** A DJ, where the server has a DJ role: shown in presence lists. */
+  dj?: boolean;
 }
 
 const clients = new WeakMap<WebSocket, Client>();
@@ -55,13 +59,41 @@ function stateMessage(session: Session) {
 
 function broadcastPresence(session: Session): void {
   const members = [...session.clients].map((ws) => {
-    const { id, displayName } = clients.get(ws)!;
-    return displayName ? { id, displayName } : { id };
+    const { id, displayName, dj } = clients.get(ws)!;
+    return { id, ...(displayName ? { displayName } : {}), ...(dj ? { dj: true } : {}) };
   });
   broadcast(session, { type: "presence", members });
 }
 
 onSessionChange((session) => broadcast(session, stateMessage(session)));
+
+/**
+ * Tells browsers what they may do, so they hide the rest (the server checks
+ * every action anyway), and the room who its DJs are when that changed.
+ */
+async function sendRights(session: Session, sockets: WebSocket[]): Promise<void> {
+  const hasRole = Boolean(getSettings(session.guildId).djRoleId);
+  let changed = false;
+  await Promise.all(
+    sockets.map(async (ws) => {
+      const client = clients.get(ws);
+      if (!client) return;
+      const actor = await siteActor(session.guildId, client.userId);
+      send(ws, { type: "rights", rights: rightsOf(session.guildId, actor) });
+      const dj = hasRole && actor.dj;
+      if (Boolean(client.dj) !== dj) {
+        client.dj = dj;
+        changed = true;
+      }
+    }),
+  );
+  if (changed) broadcastPresence(session);
+}
+
+// A server's DJ role or guest setting changed: every browser in its rooms learns what it may do now.
+onSettingsChange((guildId) => {
+  for (const session of sessionsForGuild(guildId)) void sendRights(session, [...session.clients]);
+});
 
 function playlistsMessage(session: Session) {
   return { type: "playlists", playlists: playlistsOpen() ? playlistSummaries(session.guildId) : [] };
@@ -113,7 +145,15 @@ export function attachSocket(ws: WebSocket): void {
     // so it rejoins named long after the link's hour is up.
     const fresh = who ? freshToken(room, who) : undefined;
     // canEdit: playlists (and adding tracks) need a Discord id.
-    send(ws, { type: "welcome", clientId: id, canEdit: Boolean(who?.userId), ...(fresh ? { joinToken: fresh() } : {}) });
+    send(ws, {
+      type: "welcome",
+      clientId: id,
+      canEdit: Boolean(who?.userId),
+      // Its own Discord id, so it can tell its own tracks (which tracks carry) from others'.
+      ...(who?.userId ? { userId: who.userId } : {}),
+      ...(fresh ? { joinToken: fresh() } : {}),
+    });
+    void sendRights(room, [ws]);
     if (fresh) refreshTimer = setInterval(() => send(ws, { type: "joinToken", joinToken: fresh() }), TOKEN_REFRESH_MS);
     // A room restored after a restart has no chapters or segments yet; known ones go in this state.
     ensureChapters(room);
@@ -182,26 +222,43 @@ export function attachSocket(ws: WebSocket): void {
         return;
       case "control": {
         const { displayName, userId } = clients.get(ws)!;
-        const by = { ...(displayName ? { by: displayName } : {}), ...(userId ? { userId } : {}) };
-        if (msg.action.kind === "autoplayOn") setAutoplay(session, true, by);
-        else applyControl(session, msg.action, by);
+        const room = session;
+        const { action } = msg;
+        // Who they are to the DJ rules comes from the bot (cached), so controls wait for it, in order.
+        void siteActor(room.guildId, userId).then((actor) => {
+          if (!room.clients.has(ws)) return;
+          const refused = refusal(room, action.kind === "autoplayOn" ? { kind: "autoplay" } : action, actor);
+          if (refused) {
+            send(ws, { type: "refused", error: refused });
+            return;
+          }
+          const by = { ...(displayName ? { by: displayName } : {}), ...(userId ? { userId } : {}), actor };
+          if (action.kind === "autoplayOn") setAutoplay(room, true, by);
+          else applyControl(room, action, by);
+        });
         return;
       }
       case "request": {
         const client = clients.get(ws)!;
-        const caller = {
-          session,
-          ...(client.displayName ? { name: client.displayName } : {}),
-          ...(client.userId ? { userId: client.userId } : {}),
-          lookups: client.lookups,
-        };
+        const room = session;
+        const request = msg.request;
         const follow = (playlistId: number | null) => {
           if (playlistId === null) delete client.following;
           else client.following = playlistId;
         };
-        void handlePlaylistRequest(caller, msg.request, follow)
+        void siteActor(room.guildId, client.userId)
+          .then((actor) => {
+            const caller = {
+              session: room,
+              ...(client.displayName ? { name: client.displayName } : {}),
+              ...(client.userId ? { userId: client.userId } : {}),
+              actor,
+              lookups: client.lookups,
+            };
+            return handlePlaylistRequest(caller, request, follow);
+          })
           .catch((err: unknown): Reply => {
-            logger.error({ err, request: msg.request.kind }, "site request failed");
+            logger.error({ err, request: request.kind }, "site request failed");
             return { ok: false, error: "Something went wrong." };
           })
           .then((reply) => send(ws, { type: "reply", id: msg.id, ...reply }));

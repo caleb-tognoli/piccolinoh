@@ -32,6 +32,7 @@ import {
 } from "./playlists.js";
 import type { PlaylistRequest } from "./protocol.js";
 import { undoQueue } from "./queueUndo.js";
+import { type Actor, refusal } from "./rights.js";
 import { emitAction, type LastAction, plainTrack, type Session, type Track } from "./session.js";
 import { personalStats, serverStats, statsForBrowser, statsOpen } from "./stats.js";
 import {
@@ -55,6 +56,8 @@ export interface Caller {
   userId?: string;
   /** Videos this browser looked up lately, by id, so it can add them by id. */
   lookups?: Map<string, LookupEntry>;
+  /** Who they are to the DJ rules (rights.ts). */
+  actor?: Actor;
 }
 
 export type Reply = { ok: true; data?: unknown } | { ok: false; error: string };
@@ -172,7 +175,11 @@ async function addCollection(
 }
 
 function by(caller: Caller) {
-  return { ...(caller.name ? { by: caller.name } : {}), ...(caller.userId ? { userId: caller.userId } : {}) };
+  return {
+    ...(caller.name ? { by: caller.name } : {}),
+    ...(caller.userId ? { userId: caller.userId } : {}),
+    ...(caller.actor ? { actor: caller.actor } : {}),
+  };
 }
 
 /** Answers a request. `follow` switches which playlist's tracks this browser is sent. */
@@ -252,13 +259,17 @@ export async function handlePlaylistRequest(
   }
   if (request.kind === "shuffleQueue" || request.kind === "clearQueue") {
     const kind = request.kind === "shuffleQueue" ? "shuffle" : "clear";
+    const refused = refusal(session, { kind }, caller.actor);
+    if (refused) return fail(refused);
     if (!applyControl(session, { kind }, by(caller))) {
       return fail(kind === "shuffle" ? "Not enough tracks in the queue to shuffle." : "The queue is already empty.");
     }
     return ok({ undoId: session.queueUndo!.id, count: kind === "clear" ? session.queueUndo!.before.length : session.queue.length });
   }
   if (request.kind === "undoQueue") {
-    return undoQueue(session, request.undoId, caller.name ? { by: caller.name } : {}) ? ok() : fail("Too late to undo that.");
+    const refused = refusal(session, { kind: "undoQueue" }, caller.actor);
+    if (refused) return fail(refused);
+    return undoQueue(session, request.undoId, by(caller)) ? ok() : fail("Too late to undo that.");
   }
   if (request.kind === "playlistsWith") return ok({ playlistIds: playlistsWith(session.guildId, request.videoId) });
   if (request.kind === "lookup") return lookup(caller, userId, request.query);
@@ -267,6 +278,8 @@ export async function handlePlaylistRequest(
     const { tracks, blocked } = await known(caller, [request.videoId]);
     if (tracks.length === 0) return fail(blocked > 0 ? BLOCKED : "Search again: that result has expired.");
     if (request.now && session.current) {
+      const refused = refusal(session, { kind: "playNow" }, caller.actor);
+      if (refused) return fail(refused);
       // Straight to it: queued at the front, then the current track is skipped,
       // reported as one "started" line.
       applyControl(session, { kind: "enqueue", tracks, next: true }, { ...by(caller), silent: true });

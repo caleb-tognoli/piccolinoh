@@ -2,6 +2,7 @@ import { ChevronsRight } from "lucide-preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { SKIP_LABELS, skippableAt } from "../lib/segments";
 import { trackPosition } from "../net";
+import { rights } from "../rights";
 import { connected, sendControl, session } from "../store";
 import { cn } from "../ui/cn";
 
@@ -41,7 +42,7 @@ export function SkipSegment() {
   const label = useRef("");
 
   // Stays mounted while the track has segments so it can fade in and out.
-  if (!current || !segments) return null;
+  if (!current || !segments || !rights.value.control) return null;
   const segment = skippableAt(segments, trackPosition(current));
   const show = !!segment && segment.startSec !== sentFor && connected.value;
   if (segment) label.current = SKIP_LABELS[segment.kind];

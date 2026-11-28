@@ -1,5 +1,6 @@
 import {
   type AutocompleteInteraction,
+  type ButtonInteraction,
   type ChatInputCommandInteraction,
   MessageFlags,
   PermissionFlagsBits,
@@ -9,6 +10,8 @@ import {
 import { config } from "../config.js";
 import { signJoinToken } from "../joinToken.js";
 import type { ControlOptions } from "../watchtogether/control.js";
+import type { Actor } from "../watchtogether/rights.js";
+import { getSettings } from "../watchtogether/settings.js";
 import type { LastAction, Person, Session } from "../watchtogether/session.js";
 import { type Args, type CommandResult, type CommandSpec, commandSpecs } from "./commandSpecs.js";
 import { adoptPlayer, postPlayer } from "./player.js";
@@ -79,9 +82,16 @@ export function person(interaction: { member: { displayName: string }; user: { i
   return { userId: interaction.user.id, name: interaction.member.displayName };
 }
 
-/** Control options naming whoever did it: their name for the log, their id for the play log. */
-export function who(interaction: { member: { displayName: string }; user: { id: string } }): ControlOptions {
-  return { by: interaction.member.displayName, userId: interaction.user.id };
+/** Whoever ran a command or clicked, to the DJ rules: their roles and permissions come with the interaction. */
+export function actorOf(interaction: Interaction | ButtonInteraction<"cached">): Actor {
+  const admin = interaction.memberPermissions.has(PermissionFlagsBits.ManageGuild);
+  const role = getSettings(interaction.guildId).djRoleId;
+  return { userId: interaction.user.id, dj: admin || (role !== undefined && interaction.member.roles.cache.has(role)), admin };
+}
+
+/** Control options naming whoever did it: their name for the log, their id for the play log, and who they are to the DJ rules. */
+export function who(interaction: Interaction | ButtonInteraction<"cached">): ControlOptions {
+  return { by: interaction.member.displayName, userId: interaction.user.id, actor: actorOf(interaction) };
 }
 
 /** /np: just the player, moved to the bottom of the channel. */
@@ -129,6 +139,7 @@ export async function runSpec(interaction: Interaction, session: Session, spec: 
       session,
       name: interaction.member.displayName,
       userId: interaction.user.id,
+      actor: actorOf(interaction),
       silent: true,
       defer: async (opts) => {
         if (deferred) return;

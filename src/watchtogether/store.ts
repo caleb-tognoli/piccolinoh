@@ -13,6 +13,7 @@ import { closeMedia, openMedia } from "./media.js";
 import { closeStats, openStats } from "./stats.js";
 import { closeWrapped, openWrapped } from "./wrapped.js";
 import { closePastSessions, openPastSessions } from "./pastSessions.js";
+import { closeSettings, forgetGuildSettings, openSettings } from "./settings.js";
 import { createSession, notifySessionChange, onSessionChange, plainTrack, type Session } from "./session.js";
 import { derivePosition } from "./timeline.js";
 
@@ -159,6 +160,7 @@ export function openStore(database: DatabaseSync): void {
   openWrapped(db);
   openPastSessions(db);
   openMedia(db);
+  openSettings(db);
   const rows = db
     .prepare(
       `SELECT r.id, r.guild_id, r.channel_id, r.channel_name, s.state FROM rooms r
@@ -194,6 +196,7 @@ export function forgetGuild(guildId: string): void {
   db?.prepare("DELETE FROM rooms WHERE guild_id = ?").run(guildId);
   db?.prepare("DELETE FROM stats_optouts WHERE guild_id = ?").run(guildId);
   forgetGuildPlaylists(guildId);
+  forgetGuildSettings(guildId);
 }
 
 /** Test helper: drops every session, stopping timers and closing sockets, without saving. */
@@ -234,6 +237,7 @@ function detach(): void {
   closeWrapped();
   closePastSessions();
   closeMedia();
+  closeSettings();
   unsubscribe?.();
   unsubscribe = undefined;
   clearTimeout(saveTimer);

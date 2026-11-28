@@ -4,6 +4,7 @@
 import { config } from "../config.js";
 import type { CommandCaller, CommandService } from "../watchtogether/commandService.js";
 import { LOOKUPS_PER_MINUTE, oneAtATime, takeLookup } from "../watchtogether/lookups.js";
+import { zoneFor } from "../watchtogether/settings.js";
 import { type Args, type ArgValue, checkArgs, type CommandResult, type CommandSpec, commandSpecs, fullName } from "./commandSpecs.js";
 import { capitalize, describe } from "./views.js";
 
@@ -67,13 +68,15 @@ export const siteCommands: CommandService = {
       session: caller.session,
       ...(caller.name ? { name: caller.name } : {}),
       ...(caller.userId ? { userId: caller.userId } : {}),
+      ...(caller.actor ? { actor: caller.actor } : {}),
       defer: async () => {},
     };
     const run = (): Promise<CommandResult> => Promise.resolve(spec.run(ctx, args));
     const outcome = await (spec.lookup ? oneAtATime(run) : run());
-    if ("error" in outcome) return { ok: false, error: plainText(outcome.error) };
-    if ("message" in outcome) return { ok: true, text: plainText(outcome.message), ...(outcome.open ? { open: outcome.open } : {}) };
-    return { ok: true, text: plainText(capitalize(describe(outcome.action))), ...(outcome.undo ? { undo: outcome.undo } : {}) };
+    const zone = zoneFor(caller.session.guildId);
+    if ("error" in outcome) return { ok: false, error: plainText(outcome.error, zone) };
+    if ("message" in outcome) return { ok: true, text: plainText(outcome.message, zone), ...(outcome.open ? { open: outcome.open } : {}) };
+    return { ok: true, text: plainText(capitalize(describe(outcome.action)), zone), ...(outcome.undo ? { undo: outcome.undo } : {}) };
   },
 
   async choices(caller, name, option, raw) {

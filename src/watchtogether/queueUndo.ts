@@ -1,6 +1,7 @@
 // Undo for a shuffle or clear of the whole queue, from the site. The room keeps
 // the queue as it was before the latest one, for a short while; only that one
 // can be taken back.
+import { type Actor, refusal } from "./rights.js";
 import { emitAction, type LastAction, notifySessionChange, type Session, type Track } from "./session.js";
 
 /** How long a shuffle or clear can be taken back (as long as a removed track). */
@@ -21,7 +22,8 @@ export function rememberQueue(session: Session, kind: "clear" | "shuffle"): numb
  * old order, with anything added since after them. False once it's too late,
  * or when a later shuffle or clear replaced it.
  */
-export function undoQueue(session: Session, id: number, opts: { by?: string } = {}): boolean {
+export function undoQueue(session: Session, id: number, opts: { by?: string; actor?: Actor } = {}): boolean {
+  if (refusal(session, { kind: "undoQueue" }, opts.actor)) return false;
   const snap = session.queueUndo;
   if (!snap || snap.id !== id || Date.now() - snap.atMs > QUEUE_UNDO_MS) return false;
   delete session.queueUndo;

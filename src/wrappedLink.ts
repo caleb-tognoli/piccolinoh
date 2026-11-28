@@ -3,7 +3,7 @@
 // can be passed around the server. Signed with the join secret, under their
 // own prefix so a join token can never pass for one (or the other way round).
 import { createHmac, timingSafeEqual } from "node:crypto";
-import { config } from "./config.js";
+import { config, isTimeZone } from "./config.js";
 
 /** Long enough to come back to a recap, short enough that old links die. */
 export const WRAPPED_LINK_TTL_MS = 90 * 24 * 60 * 60 * 1000;
@@ -16,6 +16,8 @@ export interface WrappedLink {
   period: string;
   guildName?: string;
   channelName?: string;
+  /** The zone its months start in, so a shared recap doesn't move when the server's zone changes. Older links have none. */
+  timeZone?: string;
 }
 
 interface Payload {
@@ -24,6 +26,7 @@ interface Payload {
   p: string;
   gn?: string;
   cn?: string;
+  z?: string;
   exp: number;
 }
 
@@ -38,6 +41,7 @@ export function signWrappedLink(link: WrappedLink, nowMs = Date.now()): string {
     p: link.period,
     ...(link.guildName ? { gn: link.guildName } : {}),
     ...(link.channelName ? { cn: link.channelName } : {}),
+    ...(link.timeZone ? { z: link.timeZone } : {}),
     exp: nowMs + WRAPPED_LINK_TTL_MS,
   };
   const payloadB64 = Buffer.from(JSON.stringify(payload)).toString("base64url");
@@ -65,6 +69,7 @@ export function verifyWrappedLink(token: string, nowMs = Date.now()): WrappedLin
     period: payload.p,
     ...(typeof payload.gn === "string" ? { guildName: payload.gn } : {}),
     ...(typeof payload.cn === "string" ? { channelName: payload.cn } : {}),
+    ...(typeof payload.z === "string" && isTimeZone(payload.z) ? { timeZone: payload.z } : {}),
   };
 }
 

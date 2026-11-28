@@ -28,7 +28,7 @@ function fakeMembers(delayMs = 0): void {
       if (delayMs) await new Promise((r) => setTimeout(r, delayMs));
       const s = servers[guildId];
       if (!s || userId !== ana.userId) return null;
-      return { name: s.nick, guildName: s.guildName, canView: async (ch) => s.sees.includes(ch) };
+      return { name: s.nick, guildName: s.guildName, roleIds: [], admin: false, canView: async (ch) => s.sees.includes(ch) };
     },
   });
 }

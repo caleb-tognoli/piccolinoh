@@ -1,6 +1,7 @@
 // Commands typed into the site's command box (/seek 1:23, /thisis …). They're
 // the Discord bot's commands (src/bot/commandSpecs.ts), handed in with
 // setCommandService like the lookups, so the site and Discord stay in step.
+import type { Actor } from "./rights.js";
 import type { Session } from "./session.js";
 
 /** One option of a command, as both Discord and the site's box show it. */
@@ -9,8 +10,8 @@ export type CommandOption = { name: string; description: string; required?: bool
       type: "string";
       maxLength?: number;
       choices?: { name: string; value: string }[];
-      /** Suggest the guild's playlist names. */
-      autocomplete?: "playlist";
+      /** Suggest the guild's playlist names, or time zones. */
+      autocomplete?: "playlist" | "timezone";
       /** Its choices depend on the room and the other options: the site asks for them (CommandService.choices). */
       loadChoices?: true;
     }
@@ -32,6 +33,8 @@ export interface CommandCaller {
   session: Session;
   name?: string;
   userId?: string;
+  /** Who they are to the DJ rules; absent, nothing is refused. */
+  actor?: Actor;
 }
 
 /** A choice for an option, as Discord's autocomplete and the site's dropdown show it. */

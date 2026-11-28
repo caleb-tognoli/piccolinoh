@@ -1,10 +1,10 @@
 // Wrapped links for a room on the site: the Stats panel's Wrapped menu and
 // /wrapped in the command box. Only the server can sign them (wrappedLink.ts),
 // so the site asks for them; anyone in the room may, like the server stats.
-import { config } from "../config.js";
 import { signWrappedLink, wrappedUrl } from "../wrappedLink.js";
 import { type CalendarPeriod, periodContaining, periodFromKey } from "./calendar.js";
 import type { Session } from "./session.js";
+import { zoneFor } from "./settings.js";
 import { wrappedOpen, wrappedPeriods, type WrappedScope } from "./wrapped.js";
 
 /** A guild's name; the bot provides it. Undefined when it isn't known. */
@@ -38,7 +38,7 @@ export function periodLabel(period: CalendarPeriod, nowMs = Date.now()): string 
 
 /** The periods with plays in the room's (or server's) scope, newest first. */
 export function roomPeriods(session: Session, server: boolean, nowMs = Date.now()): CalendarPeriod[] {
-  return wrappedOpen() ? wrappedPeriods(roomScope(session, server), config.STATS_TIMEZONE, nowMs) : [];
+  return wrappedOpen() ? wrappedPeriods(roomScope(session, server), zoneFor(session.guildId), nowMs) : [];
 }
 
 /** The signed story address for one period. */
@@ -51,6 +51,7 @@ export function roomWrappedUrl(session: Session, server: boolean, period: Calend
       period: period.key,
       ...(guildName ? { guildName } : {}),
       ...(!server && session.channelName ? { channelName: session.channelName } : {}),
+      timeZone: zoneFor(session.guildId),
     },
     nowMs,
   );
@@ -77,7 +78,7 @@ export function roomWrapped(
   nowMs = Date.now(),
 ): { label: string; url: string } | string {
   if (!wrappedOpen()) return WRAPPED_UNAVAILABLE;
-  const zone = config.STATS_TIMEZONE;
+  const zone = zoneFor(session.guildId);
   const period = periodKey ? periodFromKey(periodKey, zone) : periodContaining("month", nowMs, zone);
   if (!period) return "Pick a period from the list.";
   const where = server ? "this server" : session.channelName ? `#${session.channelName}` : "this channel";

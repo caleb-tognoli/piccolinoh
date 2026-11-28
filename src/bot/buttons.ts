@@ -3,6 +3,7 @@
 // reaches the channel through the action log.
 import type { ButtonInteraction } from "discord.js";
 import { applyControl, type ControlAction } from "../watchtogether/control.js";
+import { refusal } from "../watchtogether/rights.js";
 import type { LastAction, Session } from "../watchtogether/session.js";
 import { ephemeral, joinReply, type Outcome, pause, person, queueReply, resume, skip, who } from "./commands.js";
 import { adoptPlayer, livePlayer } from "./player.js";
@@ -65,7 +66,10 @@ function onQueue(click: Click, session: Session, op: string, args: string[]): Pr
   if (session.queue[index]?.videoId !== args[2] || target < 0 || target >= session.queue.length) {
     return click.update(queueView(session, page, "Queue changed — refreshed"));
   }
-  const done = applyControl(session, action, who(click));
+  const opts = who(click);
+  const refused = refusal(session, action, opts.actor);
+  if (refused) return click.update(queueView(session, page, refused));
+  const done = applyControl(session, action, opts);
   return click.update(queueView(session, page, notice(done)));
 }
 

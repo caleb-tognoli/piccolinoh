@@ -1,3 +1,4 @@
+import { Headphones } from "lucide-preact";
 import type { ComponentChildren } from "preact";
 import { presence, selfId } from "../store";
 import { Avatar } from "./Avatar";
@@ -22,13 +23,12 @@ export function Members() {
       </h2>
       <ul class="flex min-w-0 flex-wrap gap-1.5">
         {me && (
-          <Chip name={me.displayName}>
+          <Chip name={me.displayName} dj={me.dj} badge={<span class="ml-1.5 shrink-0 rounded-full bg-accent/15 px-1.5 text-[11px] font-medium text-accent">you</span>}>
             {me.displayName ?? "Guest"}
-            <span class="ml-1.5 rounded-full bg-accent/15 px-1.5 text-[11px] font-medium text-accent">you</span>
           </Chip>
         )}
         {named.map((m) => (
-          <Chip key={m.id} name={m.displayName}>
+          <Chip key={m.id} name={m.displayName} dj={m.dj}>
             {m.displayName}
           </Chip>
         ))}
@@ -45,11 +45,20 @@ export function Members() {
   );
 }
 
-function Chip({ name, children }: { name?: string; children: ComponentChildren }) {
+/** `dj`: has the server's DJ role, so may skip, seek, clear and shuffle for everyone. `badge` follows the name. */
+function Chip({ name, dj, badge, children }: { name?: string; dj?: boolean; badge?: ComponentChildren; children: ComponentChildren }) {
   return (
     <li class="flex max-w-full min-w-0 items-center gap-2 rounded-full bg-raised py-0.5 pr-3 pl-0.5 text-sm">
       <Avatar name={name} />
-      <span class="flex min-w-0 items-center truncate">{children}</span>
+      <span class="flex min-w-0 items-center">
+        <span class="truncate">{children}</span>
+        {dj && (
+          <span class="ml-1 shrink-0 text-accent" title="DJ: can skip, seek, clear and shuffle for everyone">
+            <Headphones class="size-3.5" aria-label="DJ" />
+          </span>
+        )}
+        {badge}
+      </span>
     </li>
   );
 }

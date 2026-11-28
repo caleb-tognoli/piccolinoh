@@ -7,6 +7,7 @@ import { pickToken } from "./lib/rooms";
 import { wrappedToken } from "./lib/wrapped";
 import { connect, startClockSync, type WSClient } from "./net";
 import { attachPlaylists, resetPlaylists } from "./playlists";
+import { attachRights, resetRights } from "./rights";
 import { forgetRoom, rememberRoom, savedToken } from "./savedRooms";
 import { joinError, presence, selfId, serverOffset, session, wsClient } from "./store";
 
@@ -50,6 +51,7 @@ function disconnect(): void {
   presence.value = [];
   selfId.value = null;
   resetPlaylists();
+  resetRights();
   joining.value = false;
 }
 
@@ -120,6 +122,7 @@ export function joinRoom(sessionId: string, linkToken?: string): void {
   });
 
   attachPlaylists(client);
+  attachRights(client);
   wsClient.value = client;
 }
 

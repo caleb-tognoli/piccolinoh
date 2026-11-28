@@ -4,6 +4,7 @@ import { formatLength } from "../lib/format";
 import { clock, endLabel, replaySession, sessionLabel, sessionSummary } from "../lib/pastSessions";
 import { canEdit, request } from "../playlists";
 import type { PastSession, PastSessionDetail } from "../protocol";
+import { rights } from "../rights";
 import { connected } from "../store";
 import { Button } from "../ui/Button";
 import { ROW_ACTIONS } from "../ui/rowActions";
@@ -28,7 +29,7 @@ function Heading() {
 }
 
 function ReplayButton({ session, look = "ghost" }: { session: PastSession; look?: "ghost" | "primary" }) {
-  if (!canEdit.value) return null;
+  if (!canEdit.value || !rights.value.dj) return null;
   return (
     <Button
       variant={look}

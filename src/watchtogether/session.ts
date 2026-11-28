@@ -139,6 +139,8 @@ export type LastAction = { by?: string } & (
   | { kind: "relive"; startMs: number; count: number; replaced: number }
   /** A replay undone: how many tracks came back. */
   | { kind: "unrelive"; count: number }
+  /** The server's settings changed (/settings): what each is now, as words ("time zone **Europe/Paris**"). */
+  | { kind: "settings"; changes: string[] }
 );
 
 export interface RemovedTrack {

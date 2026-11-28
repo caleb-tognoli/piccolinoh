@@ -4,6 +4,7 @@ import { useEffect } from "preact/hooks";
 import { anniversary, clock, dismissAnniversary, findAnniversary, namesLabel, replaySession, sessionLabel } from "../lib/pastSessions";
 import { canEdit } from "../playlists";
 import type { SerializedSession } from "../protocol";
+import { rights } from "../rights";
 import { connected } from "../store";
 import { Button } from "../ui/Button";
 
@@ -55,7 +56,7 @@ export function AnniversaryBanner({ session }: { session: SerializedSession | nu
           {people ? ` · ${people}` : ""}
         </span>
       </span>
-      {canEdit.value && (
+      {canEdit.value && rights.value.dj && (
         <Button variant="primary" size="xs" disabled={!online} onClick={() => void replaySession(s)}>
           Replay
         </Button>

@@ -2,6 +2,7 @@ import { logger } from "../logger.js";
 import { emitAction, type LastAction, notifySessionChange, type PlayedTrack, plainTrack, type Session, type Track, type TrackEnd } from "./session.js";
 import { info as mediaInfo, MAX_LEARNED_SEC, remember as rememberMedia, sourceOf } from "./media.js";
 import { rememberQueue } from "./queueUndo.js";
+import { type Actor, refusal } from "./rights.js";
 import { advance, derivePosition, scheduleAdvance } from "./timeline.js";
 
 export type ControlAction =
@@ -55,6 +56,11 @@ export interface ControlOptions {
   repeat?: boolean;
   /** The guild playlist the tracks are queued from. */
   playlist?: { id: number; name: string };
+  /**
+   * Who is acting, for the DJ rules (rights.ts): a refused action does nothing.
+   * Callers check `refusal` first to say why. Absent for the room's own actions.
+   */
+  actor?: Actor;
 }
 
 /** How a skip ends the current track, for the play log. */
@@ -92,6 +98,7 @@ export function applyControl(
   action: ControlAction,
   opts: ControlOptions = {},
 ): LastAction | undefined {
+  if (refusal(session, action, opts.actor)) return undefined;
   const { current, queue } = session;
   const by = opts.by ? { by: opts.by } : {};
   let note: LastAction | undefined;
@@ -259,7 +266,7 @@ export function applyControl(
 
 /** Turns autoplay on or off; undefined when it already was. */
 export function setAutoplay(session: Session, enabled: boolean, opts: ControlOptions = {}): LastAction | undefined {
-  if (session.autoplay === enabled) return undefined;
+  if (session.autoplay === enabled || refusal(session, { kind: "autoplay" }, opts.actor)) return undefined;
   session.autoplay = enabled;
   const note: LastAction = { kind: "autoplay", enabled, ...(opts.by ? { by: opts.by } : {}) };
   notifySessionChange(session);

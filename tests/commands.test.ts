@@ -58,7 +58,8 @@ describe("/throwback", () => {
       guildId: "g1",
       channel: null,
       user: { id: "u1" },
-      member: { displayName: "Caleb" },
+      member: { displayName: "Caleb", roles: { cache: new Map() } },
+      memberPermissions: { has: () => false },
       options: {
         getString: (name: string) => (name === "before" ? (options.before ?? null) : null),
         getInteger: (name: string) => (name === "count" ? (options.count ?? null) : null),
