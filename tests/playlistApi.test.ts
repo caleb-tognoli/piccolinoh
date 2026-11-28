@@ -5,6 +5,8 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { WebSocket } from "ws";
 import { openDatabase } from "../src/db.js";
 import { signJoinToken } from "../src/joinToken.js";
+import { siteCommands } from "../src/bot/siteCommands.js";
+import { setCommandService } from "../src/watchtogether/commandService.js";
 import { applyControl } from "../src/watchtogether/control.js";
 import { LOOKUPS_PER_MINUTE, type LookupService, resetLookupLimits, setLookupService } from "../src/watchtogether/lookups.js";
 import { addTracks, findPlaylist, getPlaylist } from "../src/watchtogether/playlists.js";
@@ -332,5 +334,104 @@ describe("stats on the site", () => {
       ok: false,
       error: "Open your /join link from Discord to see your own stats.",
     });
+  });
+});
+
+describe("shuffling and clearing the queue from the site", () => {
+  beforeEach(() => {
+    applyControl(session, { kind: "enqueue", tracks: ["a", "b", "c", "d"].map((id) => track(id)) });
+  });
+  const queued = () => session.queue.map((t) => t.videoId);
+
+  it("is for named browsers only", async () => {
+    const guest = await join();
+    expect((await guest.ask({ kind: "clearQueue" })).error).toMatch(/join link/);
+    expect((await guest.ask({ kind: "shuffleQueue" })).error).toMatch(/join link/);
+    expect(queued()).toEqual(["b", "c", "d"]);
+  });
+
+  it("clears with an undo that puts the tracks back", async () => {
+    const me = await join(alice);
+    const cleared = await me.ask({ kind: "clearQueue" });
+    expect(cleared).toMatchObject({ ok: true, data: { undoId: expect.any(Number), count: 3 } });
+    expect(queued()).toEqual([]);
+    expect((await me.ask({ kind: "clearQueue" })).error).toMatch(/already empty/);
+    expect((await me.ask({ kind: "undoQueue", undoId: cleared.data.undoId })).ok).toBe(true);
+    expect(queued()).toEqual(["b", "c", "d"]);
+    expect((await me.ask({ kind: "undoQueue", undoId: cleared.data.undoId })).error).toMatch(/Too late/);
+  });
+
+  it("shuffles with an undo, and says when there's too little to shuffle", async () => {
+    const me = await join(alice);
+    const shuffled = await me.ask({ kind: "shuffleQueue" });
+    expect(shuffled).toMatchObject({ ok: true, data: { undoId: expect.any(Number), count: 3 } });
+    expect((await me.ask({ kind: "undoQueue", undoId: shuffled.data.undoId })).ok).toBe(true);
+    expect(queued()).toEqual(["b", "c", "d"]);
+    applyControl(session, { kind: "clear" });
+    applyControl(session, { kind: "enqueue", tracks: [track("x")] });
+    expect((await me.ask({ kind: "shuffleQueue" })).error).toMatch(/Not enough/);
+  });
+});
+
+describe("commands from the site", () => {
+  beforeEach(() => {
+    setCommandService(siteCommands);
+    applyControl(session, { kind: "enqueue", tracks: ["a", "b", "c"].map((id) => track(id)) });
+  });
+  afterEach(() => setCommandService(undefined));
+  const queued = () => session.queue.map((t) => t.videoId);
+
+  it("lists the bot's commands, saying which need a /join link", async () => {
+    const guest = await join();
+    const { data } = await guest.ask({ kind: "commands" });
+    const names = data.commands.map((c: { name: string }) => c.name);
+    expect(names).toEqual(expect.arrayContaining(["play", "thisis", "throwback", "seek", "privacy", "playlist play", "playlist save"]));
+    expect(names).not.toContain("join");
+    expect(data.commands.find((c: { name: string }) => c.name === "skip").named).toBe(false);
+    expect(data.commands.find((c: { name: string }) => c.name === "clear").named).toBe(true);
+  });
+
+  it("lets guests run transport and queue edits, but nothing that needs a name", async () => {
+    const guest = await join();
+    expect(await guest.ask({ kind: "command", name: "move", args: { from: 2, to: 1 } })).toMatchObject({
+      ok: true,
+      data: { text: "Moved title c to #1" },
+    });
+    expect(queued()).toEqual(["c", "b"]);
+    expect((await guest.ask({ kind: "command", name: "clear", args: {} })).error).toMatch(/join link/);
+    expect((await guest.ask({ kind: "command", name: "privacy", args: { count_me: false } })).error).toMatch(/join link/);
+    expect(queued()).toEqual(["c", "b"]);
+  });
+
+  it("checks arguments against the command's options", async () => {
+    const me = await join(alice);
+    expect((await me.ask({ kind: "command", name: "remove", args: {} })).error).toBe("Fill in position.");
+    expect((await me.ask({ kind: "command", name: "remove", args: { position: "2" } })).error).toMatch(/whole number/);
+    expect((await me.ask({ kind: "command", name: "remove", args: { position: 0 } })).error).toMatch(/at least 1/);
+    expect((await me.ask({ kind: "command", name: "remove", args: { position: 9 } })).error).toBe("No video at position 9.");
+    expect((await me.ask({ kind: "command", name: "seek", args: { time: "soon" } })).error).toMatch(/^Use a time like/);
+    expect((await me.ask({ kind: "command", name: "nope", args: {} })).error).toMatch(/no \/nope/);
+  });
+
+  it("runs named commands as that person, logged in Discord", async () => {
+    const seen: LastAction[] = [];
+    const off = onAction((_s, a, silent) => !silent && seen.push(a));
+    const me = await join(alice);
+    expect((await me.ask({ kind: "command", name: "replay", args: {} })).data.text).toBe("Queued title a (#3)");
+    expect(session.queue.at(-1)).toMatchObject({ videoId: "a", addedBy: { userId: "u1", name: "Alice" } });
+    expect((await me.ask({ kind: "command", name: "autoplay", args: { enabled: false } })).data.text).toBe("Turned autoplay off");
+    expect(seen.map((a) => [a.kind, a.by])).toEqual([
+      ["enqueue", "Alice"],
+      ["autoplay", "Alice"],
+    ]);
+    off();
+  });
+
+  it("saves the room to a playlist and answers in plain text", async () => {
+    const me = await join(alice);
+    const saved = await me.ask({ kind: "command", name: "playlist save", args: { name: "Mix*", what: "queue" } });
+    expect(saved.data.text).toBe("Made Mix* with 2 tracks");
+    expect(findPlaylist("g1", "Mix*")!.tracks.map((t) => t.videoId)).toEqual(["b", "c"]);
+    expect((await me.ask({ kind: "command", name: "playlist play", args: { name: "nope" } })).error).toMatch(/^No playlist called nope/);
   });
 });

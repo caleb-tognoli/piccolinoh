@@ -149,6 +149,10 @@ export function describe(action: LastAction): string {
       return `cleared ${action.count} track${action.count === 1 ? "" : "s"}`;
     case "shuffle":
       return `shuffled ${action.count} tracks`;
+    case "undo":
+      return action.undid === "clear"
+        ? `put back ${plural(action.count, "cleared track")}`
+        : `undid the shuffle of ${plural(action.count, "track")}`;
     case "autoplay":
       return `turned autoplay ${action.enabled ? "on" : "off"}`;
     case "playlistDelete":

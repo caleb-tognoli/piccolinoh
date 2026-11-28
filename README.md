@@ -241,9 +241,11 @@ address can only look at playlists. Requests and replies go over the same
 WebSocket (`src/watchtogether/playlistApi.ts`), and every browser in the room
 is sent playlist changes as they happen, wherever they were made.
 
-- **Add box** at the top of the queue, and in an open playlist: results show
-  as you type in a popover under it (from 3 characters, after a 0.6 s pause;
-  Enter searches at once and, once results show, adds the top one), with
+- **Search and command box** in the middle of the screen, opened from the
+  header's "Search or /command", `/` (commands) or Ctrl+K (search), and from a
+  playlist's "+ Add songs" (adding there). Results show as you type (from 3
+  characters, after a 0.6 s pause; Enter searches at once and, once results
+  show, adds the top one), with
   queue, play next and save to playlist on each. A YouTube video, SoundCloud
   track or Vimeo video link shows it right away. YouTube playlist, SoundCloud
   set, Vimeo showcase and Spotify links are only named
@@ -264,9 +266,23 @@ is sent playlist changes as they happen, wherever they were made.
   time). Save to playlist, also on the whole queue and on search results, is a
   picker with recently used playlists first, ticks on those already holding the
   video, and "New playlist…". Guests get Open and Copy only.
+- **⋯ More on the queue** (named people): **Shuffle queue** and **Clear queue**,
+  each with an Undo toast (30 s; a clear comes back ahead of anything queued
+  since, a shuffle's old order comes back for the tracks still queued).
+- **Filter** field on the queue (including what played and what's playing)
+  and on an open playlist: title or channel, ignoring case and accents, with
+  "N of M"; dragging is off while filtering. Esc or × clears it.
 - **Start estimates** on each queued track ("in 14 min"), as in `/queue`; left
   out while paused or with autoplay off.
-- An empty room's stage points named people to the Add box.
+- **Commands** in the box, Discord-style: a leading `/` lists the bot's
+  commands (`/play`, `/playnext`, `/thisis`, `/throwback`, `/pause`, `/resume`,
+  `/skip`, `/seek`, `/replay`, `/remove`, `/move`, `/clear`, `/shuffle`,
+  `/autoplay`, `/privacy`, `/playlist play|add|save`); a picked one shows a
+  field per option (Tab between them, Enter runs it). They're defined once in
+  `src/bot/commandSpecs.ts`, which Discord's slash commands are built from too,
+  and run on the server through `src/bot/siteCommands.ts`. Guests get
+  `/pause`, `/resume`, `/skip`, `/seek`, `/remove` and `/move`.
+- An empty room's stage opens the search box for named people.
 
 ## Setup
 

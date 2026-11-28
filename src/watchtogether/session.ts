@@ -88,6 +88,8 @@ export interface Session {
   errorTally: Map<string, Set<string>>;
   /** Tracks removed from the queue lately, so a browser can undo a removal. Oldest first. */
   recentlyRemoved: RemovedTrack[];
+  /** The queue as it was before the latest shuffle or clear, so a browser can undo it (queueUndo.ts). */
+  queueUndo?: QueueSnapshot;
   /** What the latest replay of a past session replaced, so it can be undone for a while. */
   replaced?: ReplacedQueue;
 }
@@ -114,6 +116,8 @@ export type LastAction = { by?: string } & (
   | { kind: "reorder"; title: string; to: number }
   | { kind: "seek"; title: string; toSec: number }
   | { kind: "clear" | "shuffle"; count: number }
+  /** A shuffle or clear taken back from the site; `count` is how many tracks it touched. */
+  | { kind: "undo"; undid: "clear" | "shuffle"; count: number }
   | { kind: "autoplay"; enabled: boolean }
   | { kind: "playlistDelete"; name: string; count: number }
   /** A past session replaced the queue: when it started, its tracks, and how many it replaced (playing included). */
@@ -128,7 +132,16 @@ export interface RemovedTrack {
   removedAtMs: number;
 }
 
-export type SerializedSession = Omit<Session, "advanceTimer" | "clients" | "errorTally" | "recentlyRemoved" | "replaced">;
+/** A queue before a shuffle or clear. */
+export interface QueueSnapshot {
+  id: number;
+  kind: "clear" | "shuffle";
+  /** The queue before it, as the same track objects. */
+  before: Track[];
+  atMs: number;
+}
+
+export type SerializedSession = Omit<Session, "advanceTimer" | "clients" | "errorTally" | "recentlyRemoved" | "queueUndo" | "replaced">;
 
 /** `id` is a saved room's id when restoring one; new rooms get a random, unguessable id. */
 export function createSession(guildId: string, id = randomBytes(9).toString("base64url")): Session {
@@ -146,7 +159,7 @@ export function createSession(guildId: string, id = randomBytes(9).toString("bas
 }
 
 export function serializeForClient(session: Session): SerializedSession {
-  const { advanceTimer: _t, clients: _c, errorTally: _e, recentlyRemoved: _r, replaced: _q, ...rest } = session;
+  const { advanceTimer: _t, clients: _c, errorTally: _e, recentlyRemoved: _r, queueUndo: _u, replaced: _q, ...rest } = session;
   return rest;
 }
 

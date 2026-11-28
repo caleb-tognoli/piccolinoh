@@ -4,32 +4,24 @@ import {
   MessageFlags,
   PermissionFlagsBits,
   SlashCommandBuilder,
+  type SlashCommandSubcommandBuilder,
 } from "discord.js";
 import { config } from "../config.js";
 import { signJoinToken } from "../joinToken.js";
-import { applyControl, type ControlOptions, setAutoplay } from "../watchtogether/control.js";
-import { isStatsOptedOut, setStatsOptOut } from "../watchtogether/plays.js";
+import type { ControlOptions } from "../watchtogether/control.js";
 import type { LastAction, Person, Session } from "../watchtogether/session.js";
-import {
-  drawThrowbacks,
-  parseDate,
-  statsOpen,
-  THROWBACK_MIN_DAYS,
-  THROWBACK_REST_DAYS,
-} from "../watchtogether/stats.js";
-import { derivePosition } from "../watchtogether/timeline.js";
+import { type Args, type CommandResult, type CommandSpec, commandSpecs } from "./commandSpecs.js";
 import { adoptPlayer, postPlayer } from "./player.js";
-import { type ResolveResult, resolveArtist, resolveInput } from "./resolver.js";
-import { parseSeek } from "./time.js";
 import {
-  describe,
-  formatDuration,
   historyView,
   joinView,
   logLine,
+  describe,
   playerView,
   queueView,
 } from "./views.js";
+
+export { type Outcome, pause, resume, seek, skip, noThrowbacks } from "./commandSpecs.js";
 
 type Interaction = ChatInputCommandInteraction<"cached">;
 
@@ -53,37 +45,6 @@ export function joinReply(session: Session, { userId, name }: Person, guildName?
 
 export function queueReply(session: Session) {
   return { ...queueView(session, 0), flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral } as const;
-}
-
-// Session changes shared by slash commands and buttons. Each returns an error
-// message, or what it did. Slash commands pass `silent`, since their own reply
-// is the log line.
-
-/** An error message, or the action that was applied. */
-export type Outcome = string | LastAction;
-
-export function pause(session: Session, opts: ControlOptions): Outcome {
-  if (!session.current) return "Nothing to pause.";
-  if (session.current.pausedAtPositionSec != null) return "Already paused.";
-  return applyControl(session, { kind: "pause" }, opts)!;
-}
-
-export function resume(session: Session, opts: ControlOptions): Outcome {
-  if (session.current?.pausedAtPositionSec == null) return "Nothing to resume.";
-  return applyControl(session, { kind: "play" }, opts)!;
-}
-
-export function seek(session: Session, input: string, opts: ControlOptions): Outcome {
-  if (!session.current) return "Nothing playing to seek in.";
-  const toSec = parseSeek(input, derivePosition(session));
-  if (toSec === null) return "Use a time like `1:23`, `83`, `+30` or `-10`.";
-  if (session.current.durationSec > 0 && toSec > session.current.durationSec) return `That's past the end (${formatDuration(session.current.durationSec)}).`;
-  return applyControl(session, { kind: "seek", toSec }, opts)!;
-}
-
-export function skip(session: Session, opts: ControlOptions): Outcome {
-  if (!session.current && session.queue.length === 0) return "Nothing to skip.";
-  return applyControl(session, { kind: "skip" }, opts)!;
 }
 
 /** Whether the bot may post plain messages in the interaction's channel. */
@@ -123,13 +84,6 @@ export function who(interaction: { member: { displayName: string }; user: { id: 
   return { by: interaction.member.displayName, userId: interaction.user.id };
 }
 
-/** Runs a change; replies with its error privately, or with its log line followed by the player. */
-function act(interaction: Interaction, session: Session, change: (opts: ControlOptions) => Outcome) {
-  const outcome = change({ ...who(interaction), silent: true });
-  if (typeof outcome === "string") return interaction.reply(ephemeral(outcome));
-  return playerBelow(interaction, session, interaction.reply(lineReply(outcome)));
-}
-
 /** /np: just the player, moved to the bottom of the channel. */
 async function showPlayer(interaction: Interaction, session: Session): Promise<unknown> {
   const channel = interaction.channel;
@@ -148,58 +102,88 @@ function slash(name: string, description: string): SlashCommandBuilder {
   return new SlashCommandBuilder().setName(name).setDescription(description);
 }
 
-const THISIS_DEFAULT_COUNT = 50;
-const THISIS_MAX_COUNT = 100;
+/** Reads a slash command's options as a shared command's arguments. */
+function argsOf(interaction: Interaction, spec: CommandSpec): Args {
+  const args: Args = {};
+  for (const opt of spec.options) {
+    const value =
+      opt.type === "integer"
+        ? interaction.options.getInteger(opt.name)
+        : opt.type === "boolean"
+          ? interaction.options.getBoolean(opt.name)
+          : interaction.options.getString(opt.name);
+    if (value !== null && value !== undefined) args[opt.name] = value;
+  }
+  return args;
+}
 
 /**
- * Queues a deferred lookup's tracks. The reply becomes the public log line
- * followed by the player; failures go private.
+ * Runs a shared command for a slash command: errors and messages answer
+ * privately; an action's reply is its log line, followed by the player. Slow
+ * commands defer first (privately when their answer will be private).
  */
-async function enqueue(
-  interaction: Interaction,
-  session: Session,
-  result: ResolveResult,
-  next = false,
-): Promise<unknown> {
-  if (!result.ok) {
-    await interaction.deleteReply().catch(() => {});
-    return interaction.followUp(ephemeral(result.message));
-  }
-  const queued = applyControl(
-    session,
-    { kind: "enqueue", tracks: result.tracks, next },
-    { ...who(interaction), silent: true, ...(result.playlistName ? { label: result.playlistName } : {}) },
-  )!;
-  // Say what didn't make it: "queued 12 of 14 tracks from X · 2 not found on YouTube".
-  const action = result.dropped ? { ...queued, of: result.total, dropped: result.dropped } : queued;
-  return playerBelow(interaction, session, interaction.editReply(lineReply(action)));
-}
-
-const THROWBACK_DEFAULT_COUNT = 50;
-const THROWBACK_MAX_COUNT = 100;
-
-/** Queues songs the server loved and hasn't played in a while, from the play log. */
-async function throwback(interaction: Interaction, session: Session): Promise<unknown> {
-  if (!statsOpen()) return interaction.reply(ephemeral("Throwbacks aren't available right now."));
-  const before = interaction.options.getString("before");
-  const beforeMs = before ? parseDate(before) : undefined;
-  if (before && beforeMs === undefined) {
-    return interaction.reply(ephemeral(`Couldn't read \`${before}\` as a date. Try 2026, 2026-03 or 2026-03-15.`));
-  }
-  const count = interaction.options.getInteger("count") ?? THROWBACK_DEFAULT_COUNT;
-  const exclude = [...(session.current ? [session.current.videoId] : []), ...session.queue.map((t) => t.videoId)];
-  const picked = drawThrowbacks(session.guildId, count, { ...(beforeMs === undefined ? {} : { beforeMs }), exclude });
-  if (picked.length === 0) return interaction.reply(ephemeral(noThrowbacks(before ?? undefined)));
-  await interaction.deferReply();
-  const tracks = picked.map(({ videoId, title, author, durationSec }) => ({ videoId, title, author, durationSec }));
-  return enqueue(interaction, session, { ok: true, tracks, playlistName: "Throwbacks" });
-}
-
-export function noThrowbacks(before?: string): string {
-  return (
-    `No throwbacks${before ? ` from before ${before.trim()}` : ""} yet. A song becomes one once this server has played it ` +
-    `on ${THROWBACK_MIN_DAYS} different days, rarely skipped, and not in the last ${THROWBACK_REST_DAYS} days.`
+export async function runSpec(interaction: Interaction, session: Session, spec: CommandSpec): Promise<unknown> {
+  let deferred = false;
+  const outcome: CommandResult = await spec.run(
+    {
+      session,
+      name: interaction.member.displayName,
+      userId: interaction.user.id,
+      silent: true,
+      defer: async (opts) => {
+        if (deferred) return;
+        deferred = true;
+        await interaction.deferReply(opts?.private ? { flags: MessageFlags.Ephemeral } : {});
+      },
+    },
+    argsOf(interaction, spec),
   );
+  if ("action" in outcome) {
+    const reply = deferred ? interaction.editReply(lineReply(outcome.action)) : interaction.reply(lineReply(outcome.action));
+    return playerBelow(interaction, session, reply);
+  }
+  const text = "error" in outcome ? outcome.error : outcome.message;
+  if (!deferred) return interaction.reply(ephemeral(text));
+  if ("message" in outcome) return interaction.editReply(text);
+  // A public deferred reply can't turn private: drop it and answer privately.
+  await interaction.deleteReply().catch(() => {});
+  return interaction.followUp(ephemeral(text));
+}
+
+type Options = Pick<SlashCommandBuilder, "addStringOption" | "addIntegerOption" | "addBooleanOption">;
+
+/** Adds a shared command's options to a slash command or subcommand. */
+export function addOptions<T extends Options | SlashCommandSubcommandBuilder>(builder: T, spec: CommandSpec): T {
+  for (const opt of spec.options) {
+    if (opt.type === "string") {
+      builder.addStringOption((o) => {
+        o.setName(opt.name).setDescription(opt.description).setRequired(Boolean(opt.required));
+        if (opt.maxLength) o.setMaxLength(opt.maxLength);
+        if (opt.choices) o.addChoices(...opt.choices);
+        if (opt.autocomplete) o.setAutocomplete(true);
+        return o;
+      });
+    } else if (opt.type === "integer") {
+      builder.addIntegerOption((o) => {
+        o.setName(opt.name).setDescription(opt.description).setRequired(Boolean(opt.required));
+        if (opt.min !== undefined) o.setMinValue(opt.min);
+        if (opt.max !== undefined) o.setMaxValue(opt.max);
+        return o;
+      });
+    } else {
+      builder.addBooleanOption((o) => o.setName(opt.name).setDescription(opt.description).setRequired(Boolean(opt.required)));
+    }
+  }
+  return builder;
+}
+
+/** A top-level shared command as a slash command. */
+function fromSpec(name: string): Command {
+  const spec = commandSpecs.find((s) => s.name === name && !s.group)!;
+  return {
+    data: addOptions(slash(spec.name, spec.description), spec),
+    execute: (interaction, session) => runSpec(interaction, session, spec),
+  };
 }
 
 export const commands: Command[] = [
@@ -207,74 +191,7 @@ export const commands: Command[] = [
     data: slash("join", "Get your personal link to this server's watch session"),
     execute: (interaction, session) => interaction.reply(joinReply(session, person(interaction), interaction.guild?.name)),
   },
-  {
-    data: slash("play", "Queue a YouTube, SoundCloud, Vimeo or Spotify link, or search YouTube").addStringOption((o) =>
-      o.setName("query").setDescription("Link or search text").setRequired(true),
-    ),
-    async execute(interaction, session) {
-      await interaction.deferReply(); // lookups can be slow
-      return enqueue(interaction, session, await resolveInput(interaction.options.getString("query", true)));
-    },
-  },
-  {
-    data: slash("playnext", "Queue a link or a YouTube search to play next").addStringOption((o) =>
-      o.setName("query").setDescription("Link or search text").setRequired(true),
-    ),
-    async execute(interaction, session) {
-      await interaction.deferReply();
-      return enqueue(interaction, session, await resolveInput(interaction.options.getString("query", true)), true);
-    },
-  },
-  {
-    data: slash("thisis", "Queue an artist's newest and most popular songs")
-      .addStringOption((o) => o.setName("artist").setDescription("Artist name").setRequired(true))
-      .addIntegerOption((o) =>
-        o
-          .setName("count")
-          .setDescription(`How many songs (default ${THISIS_DEFAULT_COUNT})`)
-          .setMinValue(1)
-          .setMaxValue(THISIS_MAX_COUNT),
-      ),
-    async execute(interaction, session) {
-      await interaction.deferReply();
-      const artist = interaction.options.getString("artist", true);
-      const count = interaction.options.getInteger("count") ?? THISIS_DEFAULT_COUNT;
-      return enqueue(interaction, session, await resolveArtist(artist, count));
-    },
-  },
-  {
-    data: slash("throwback", "Queue songs this server loved but hasn't played in a while")
-      .addIntegerOption((o) =>
-        o
-          .setName("count")
-          .setDescription(`How many songs (default ${THROWBACK_DEFAULT_COUNT})`)
-          .setMinValue(1)
-          .setMaxValue(THROWBACK_MAX_COUNT),
-      )
-      .addStringOption((o) =>
-        o.setName("before").setDescription("Only songs loved before this date, e.g. 2026, 2026-03 or 2026-03-15"),
-      ),
-    execute: (interaction, session) => throwback(interaction, session),
-  },
-  {
-    data: slash("pause", "Pause playback"),
-    execute: (interaction, session) => act(interaction, session, (opts) => pause(session, opts)),
-  },
-  {
-    data: slash("resume", "Resume playback"),
-    execute: (interaction, session) => act(interaction, session, (opts) => resume(session, opts)),
-  },
-  {
-    data: slash("skip", "Skip the current video"),
-    execute: (interaction, session) => act(interaction, session, (opts) => skip(session, opts)),
-  },
-  {
-    data: slash("seek", "Jump to a time in the current video").addStringOption((o) =>
-      o.setName("time").setDescription("e.g. 1:23, 83, +30 or -10").setRequired(true),
-    ),
-    execute: (interaction, session) =>
-      act(interaction, session, (opts) => seek(session, interaction.options.getString("time", true), opts)),
-  },
+  ...["play", "playnext", "thisis", "throwback", "pause", "resume", "skip", "seek"].map(fromSpec),
   {
     data: slash("np", "Move the player to the bottom of this channel"),
     execute: (interaction, session) => showPlayer(interaction, session),
@@ -288,92 +205,5 @@ export const commands: Command[] = [
     execute: (interaction, session) =>
       interaction.reply({ ...historyView(session, 0), flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral }),
   },
-  {
-    data: slash("replay", "Add the current video back to the queue"),
-    execute: (interaction, session) =>
-      act(interaction, session, (opts) => {
-        if (!session.current) return "Nothing playing to replay.";
-        const { startedAtServerMs: _s, pausedAtPositionSec: _p, ...track } = session.current;
-        return applyControl(session, { kind: "enqueue", tracks: [track] }, { ...opts, repeat: true })!;
-      }),
-  },
-  {
-    data: slash("remove", "Remove a video from the queue").addIntegerOption((o) =>
-      o.setName("position").setDescription("Position in the queue").setMinValue(1).setRequired(true),
-    ),
-    execute: (interaction, session) =>
-      act(interaction, session, (opts) => {
-        const position = interaction.options.getInteger("position", true);
-        if (!session.queue[position - 1]) return `No video at position ${position}.`;
-        return applyControl(session, { kind: "remove", index: position - 1 }, opts)!;
-      }),
-  },
-  {
-    data: slash("move", "Move a queued video to a different position")
-      .addIntegerOption((o) =>
-        o.setName("from").setDescription("Current position").setMinValue(1).setRequired(true),
-      )
-      .addIntegerOption((o) =>
-        o.setName("to").setDescription("New position").setMinValue(1).setRequired(true),
-      ),
-    execute: (interaction, session) =>
-      act(interaction, session, (opts) => {
-        const from = interaction.options.getInteger("from", true);
-        const to = interaction.options.getInteger("to", true);
-        const size = session.queue.length;
-        if (from > size || to > size) {
-          return `The queue has ${size} video${size === 1 ? "" : "s"}; position out of range.`;
-        }
-        if (from === to) return "Source and target are the same position.";
-        return applyControl(session, { kind: "reorder", from: from - 1, to: to - 1 }, opts)!;
-      }),
-  },
-  {
-    data: slash("clear", "Empty the queue (keeps the current video playing)"),
-    execute: (interaction, session) =>
-      act(interaction, session, (opts) => {
-        if (session.queue.length === 0) return "Queue is already empty.";
-        return applyControl(session, { kind: "clear" }, opts)!;
-      }),
-  },
-  {
-    data: slash("shuffle", "Shuffle the queue (keeps the current video playing)"),
-    execute: (interaction, session) =>
-      act(interaction, session, (opts) => {
-        if (session.queue.length < 2) return "Not enough videos in the queue to shuffle.";
-        return applyControl(session, { kind: "shuffle" }, opts)!;
-      }),
-  },
-  {
-    data: slash("autoplay", "Choose whether the next queued video starts automatically").addBooleanOption(
-      (o) => o.setName("enabled").setDescription("On or off").setRequired(true),
-    ),
-    execute: (interaction, session) =>
-      act(interaction, session, (opts) => {
-        const enabled = interaction.options.getBoolean("enabled", true);
-        if (session.autoplay === enabled) return `Autoplay is already ${enabled ? "on" : "off"}.`;
-        return setAutoplay(session, enabled, opts)!;
-      }),
-  },
-  {
-    data: slash("privacy", "Choose whether your listening and picks count in this server's stats").addBooleanOption(
-      (o) => o.setName("count_me").setDescription("Count me in stats").setRequired(true),
-    ),
-    execute: (interaction) => {
-      const countMe = interaction.options.getBoolean("count_me", true);
-      const { guildId } = interaction;
-      const userId = interaction.user.id;
-      if (countMe === !isStatsOptedOut(guildId, userId)) {
-        return interaction.reply(ephemeral(countMe ? "You're already counted in stats." : "You're already left out of stats."));
-      }
-      setStatsOptOut(guildId, userId, !countMe);
-      return interaction.reply(
-        ephemeral(
-          countMe
-            ? "What you play and listen to here counts in this server's stats again, from now on."
-            : "What you play and listen to here no longer counts in this server's stats, from now on. What was already recorded stays. Run `/privacy count_me:True` to be counted again.",
-        ),
-      );
-    },
-  },
+  ...["replay", "remove", "move", "clear", "shuffle", "autoplay", "privacy"].map(fromSpec),
 ];

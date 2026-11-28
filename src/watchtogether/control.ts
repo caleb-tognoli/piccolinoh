@@ -1,6 +1,7 @@
 import { logger } from "../logger.js";
 import { emitAction, type LastAction, notifySessionChange, type PlayedTrack, plainTrack, type Session, type Track, type TrackEnd } from "./session.js";
 import { info as mediaInfo, MAX_LEARNED_SEC, remember as rememberMedia, sourceOf } from "./media.js";
+import { rememberQueue } from "./queueUndo.js";
 import { advance, derivePosition, scheduleAdvance } from "./timeline.js";
 
 export type ControlAction =
@@ -185,6 +186,7 @@ export function applyControl(
     case "clear":
       if (queue.length === 0) return;
       note = { kind: "clear", count: queue.length, ...by };
+      rememberQueue(session, "clear");
       queue.length = 0;
       break;
     case "relive": {
@@ -219,6 +221,7 @@ export function applyControl(
     }
     case "shuffle":
       if (queue.length < 2) return;
+      rememberQueue(session, "shuffle");
       for (let i = queue.length - 1; i > 0; i--) {
         const j = Math.floor(Math.random() * (i + 1));
         [queue[i], queue[j]] = [queue[j]!, queue[i]!];

@@ -1,7 +1,8 @@
 import { ArrowDown, ArrowUp, GripVertical, History, ListMusic, X } from "lucide-preact";
-import { useRef, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { useFollow } from "../lib/follow";
 import { queueStarts, startsIn } from "../lib/eta";
+import { trackFilter } from "../lib/filter";
 import { formatLength, formatSec, formatTotal } from "../lib/format";
 import { clock, endLabel, momentLine } from "../lib/pastSessions";
 import { shiftFor, useListDrag } from "../lib/listDrag";
@@ -10,10 +11,11 @@ import { canEdit } from "../playlists";
 import { connected, hideToast, sendControl, session, showToast } from "../store";
 import { Button } from "../ui/Button";
 import { cn } from "../ui/cn";
+import { FilterField } from "../ui/FilterField";
 import { Panel } from "../ui/Panel";
 import { ROW_ACTIONS } from "../ui/rowActions";
-import { AddBox } from "./AddBox";
 import { AddToPlaylist } from "./AddToPlaylist";
+import { QueueMenu } from "./QueueMenu";
 import { AnniversaryBanner, ReplayingBanner } from "./ReplayBanners";
 import { Thumbnail } from "./Thumbnail";
 import { TrackMenu } from "./TrackMenu";
@@ -65,13 +67,25 @@ export function Queue() {
     (from, to) => sendControl({ kind: "reorder", from, to }),
     scroller,
   );
-  const canReorder = connected.value && shown.length > 1;
+  const [filter, setFilter] = useState("");
+  const matches = trackFilter(filter);
+  // Reordering a filtered list would be ambiguous; rows keep their real index for their actions.
+  const canReorder = connected.value && shown.length > 1 && !matches;
   const [showAll, setShowAll] = useState(false);
-  const visible = showAll ? shown : shown.slice(0, QUEUE_WINDOW);
-  const hidden = shown.length - visible.length;
+  const indexed = shown.map((track, index) => ({ track, index }));
+  const visible = matches ? indexed.filter((r) => matches(r.track)) : showAll ? indexed : indexed.slice(0, QUEUE_WINDOW);
+  const hidden = matches ? 0 : shown.length - visible.length;
   const [showEarlier, setShowEarlier] = useState(false);
-  const played = showEarlier ? history : history.slice(-PLAYED_WINDOW);
-  const earlier = history.length - played.length;
+  const playedAll = history.map((track, index) => ({ track, index }));
+  const played = matches
+    ? playedAll.filter((r) => matches(r.track))
+    : showEarlier
+      ? playedAll
+      : playedAll.slice(-PLAYED_WINDOW);
+  const earlier = matches ? 0 : history.length - played.length;
+  const showCurrent = current != null && (!matches || matches(current));
+  const listed = history.length + (current ? 1 : 0) + queue.length;
+  const matching = played.length + (showCurrent ? 1 : 0) + visible.length;
   const nowMs = useMinuteClock();
   const starts = s ? queueStarts(s, nowMs) : undefined;
 
@@ -82,14 +96,21 @@ export function Queue() {
     offsetPx: played.length > 0 ? PEEK_PX : 0,
     key: `${history.length}:${current?.videoId ?? ""}`,
     ready: hasList,
-    held: () => drag != null,
+    held: () => drag != null || matches != null,
   });
+  // Back to what's playing once the filter is cleared.
+  const filtering = matches != null;
+  const wasFiltering = useRef(false);
+  useEffect(() => {
+    if (wasFiltering.current && !filtering) jump();
+    wasFiltering.current = filtering;
+  }, [filtering]);
 
   const nothingQueued = (
     <>
       Nothing queued.{" "}
       {canEdit.value ? (
-        "Search above, or queue a playlist."
+        "Search from the top of the page, or queue a playlist."
       ) : (
         <>
           Add videos with <code class="rounded bg-raised px-1.5 py-0.5 text-ink">/play</code> in Discord.
@@ -111,13 +132,23 @@ export function Queue() {
               label="Save what's playing and the queue to a playlist"
               class="-my-1.5"
             />
+            {canEdit.value && <QueueMenu count={queue.length} class="-my-1.5" />}
           </span>
         ) : undefined
       }
     >
       <AnniversaryBanner session={s} />
       <ReplayingBanner session={s} />
-      <AddBox target={{ kind: "queue" }} />
+      {hasList && (
+        <FilterField
+          class="mb-2"
+          value={filter}
+          onChange={setFilter}
+          label="Filter the queue and what played"
+          matches={matching}
+          total={listed}
+        />
+      )}
       {!hasList ? (
         <p class="text-sm text-muted">{nothingQueued}</p>
       ) : (
@@ -135,20 +166,22 @@ export function Queue() {
                 Show {earlier.toLocaleString()} earlier
               </Button>
             )}
-            {(played.length > 0 || current) && (
+            {(played.length > 0 || showCurrent) && (
               <ol class="flex flex-col gap-0.5" aria-label="Played and playing">
-                {played.map((track, i) => (
-                  <PlayedRow key={`${history.length - played.length + i}-${track.videoId}`} track={track} nowMs={nowMs} />
+                {played.map(({ track, index }) => (
+                  <PlayedRow key={`${index}-${track.videoId}`} track={track} nowMs={nowMs} />
                 ))}
-                {current && <NowRow track={current} rowRef={nowRow} />}
+                {showCurrent && <NowRow track={current} rowRef={nowRow} />}
               </ol>
             )}
             <div ref={upNext} class="shrink-0" />
-            {queue.length === 0 ? (
+            {matches && matching === 0 ? (
+              <p class="px-2 py-2 text-sm text-muted">Nothing here matches “{filter.trim()}”.</p>
+            ) : queue.length === 0 ? (
               <p class="px-2 py-2 text-sm text-muted">{nothingQueued}</p>
             ) : (
               <ol ref={listRef} class="relative flex flex-col gap-0.5" aria-label="Up next">
-                {visible.map((track, index) => {
+                {visible.map(({ track, index }) => {
                   const dragging = drag?.from === index;
                   const offset = drag ? (dragging ? drag.offsetY : shiftFor(drag, index)) : 0;
                   // Estimates follow the queue's real order, so they're left out mid-drag.
@@ -242,7 +275,7 @@ export function Queue() {
               </Button>
             )}
           </div>
-        {away && !drag && (
+        {away && !drag && !matches && (
           <button
             type="button"
             class="absolute bottom-3 left-1/2 flex h-8 -translate-x-1/2 cursor-pointer items-center gap-1.5 rounded-full border border-line bg-raised pr-3.5 pl-3 text-xs font-medium text-ink shadow-lg shadow-black/50 hover:border-muted/60 motion-safe:animate-[fade-in_150ms]"

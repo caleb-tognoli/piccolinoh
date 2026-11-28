@@ -1,6 +1,7 @@
 // The site's requests: guild playlists, adding tracks (searches and links) and stats,
 // each answered with a reply. Only named browsers (a /join link with a Discord
 // id) may change anything. What browsers see of a playlist leaves out Discord ids.
+import { commandService } from "./commandService.js";
 import { applyControl } from "./control.js";
 import {
   checkEmbeddable,
@@ -30,6 +31,7 @@ import {
   shuffled,
 } from "./playlists.js";
 import type { PlaylistRequest } from "./protocol.js";
+import { undoQueue } from "./queueUndo.js";
 import { emitAction, type LastAction, plainTrack, type Session, type Track } from "./session.js";
 import { personalStats, serverStats, statsForBrowser, statsOpen } from "./stats.js";
 import {
@@ -196,6 +198,14 @@ export async function handlePlaylistRequest(
     return ok(await statsForBrowser(guildId, personalStats(guildId, caller.userId, request.period)));
   }
 
+  if (request.kind === "commands" || request.kind === "command") {
+    const service = commandService();
+    if (!service) return fail("Commands aren't available right now.");
+    if (request.kind === "commands") return ok({ commands: service.list() });
+    const reply = await service.run(caller, request.name, request.args);
+    return reply.ok ? ok({ text: reply.text }) : fail(reply.error);
+  }
+
   if (request.kind === "pastSessions" || request.kind === "pastSession") {
     if (!pastSessionsOpen()) return fail("Past sessions aren't available right now.");
     const { guildId } = caller.session;
@@ -226,6 +236,16 @@ export async function handlePlaylistRequest(
   if (request.kind === "createPlaylist") {
     const made = createPlaylist(session.guildId, request.name, userId);
     return typeof made === "string" ? fail(made) : ok({ playlistId: made.id });
+  }
+  if (request.kind === "shuffleQueue" || request.kind === "clearQueue") {
+    const kind = request.kind === "shuffleQueue" ? "shuffle" : "clear";
+    if (!applyControl(session, { kind }, by(caller))) {
+      return fail(kind === "shuffle" ? "Not enough tracks in the queue to shuffle." : "The queue is already empty.");
+    }
+    return ok({ undoId: session.queueUndo!.id, count: kind === "clear" ? session.queueUndo!.before.length : session.queue.length });
+  }
+  if (request.kind === "undoQueue") {
+    return undoQueue(session, request.undoId, caller.name ? { by: caller.name } : {}) ? ok() : fail("Too late to undo that.");
   }
   if (request.kind === "playlistsWith") return ok({ playlistIds: playlistsWith(session.guildId, request.videoId) });
   if (request.kind === "lookup") return lookup(caller, userId, request.query);

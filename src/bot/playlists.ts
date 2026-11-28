@@ -11,26 +11,22 @@ import {
 } from "discord.js";
 import { applyControl } from "../watchtogether/control.js";
 import {
-  type AddResult,
-  addTracks,
   deletePlaylist,
   findPlaylist,
   getPlaylist,
   listPlaylists,
   MAX_NAME_LENGTH,
-  MAX_TRACKS,
   moveTrack,
-  type Playlist,
   queuePlaylist,
   queueable,
   removeTrack,
   renamePlaylist,
   restoreTrack,
 } from "../watchtogether/playlists.js";
-import { emitAction, type LastAction, type Session, type Track } from "../watchtogether/session.js";
-import { type Command, ephemeral, lineReply, playerBelow, who } from "./commands.js";
+import { emitAction, type LastAction, type Session } from "../watchtogether/session.js";
+import { addOptions, type Command, ephemeral, runSpec, who } from "./commands.js";
+import { commandSpecs, playlistNotFound } from "./commandSpecs.js";
 import { livePlayer } from "./player.js";
-import { resolveInput } from "./resolver.js";
 import {
   capitalize,
   deletePlaylistView,
@@ -49,76 +45,21 @@ type Click = ButtonInteraction<"cached">;
 const v2Ephemeral = MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral;
 const AUTOCOMPLETE_LIMIT = 25;
 
-/** The private reply after adding to a playlist: "Added 12 tracks to **chill** · 3 already in it". */
-export function addedMessage(result: AddResult, dropped?: string): string {
-  const { playlist, created, added, duplicates, overflow } = result;
-  const name = `**${esc(playlist.name)}**`;
-  const head = created
-    ? `Made ${name} with ${plural(added, "track")}`
-    : added === 0
-      ? `Nothing new for ${name}`
-      : `Added ${plural(added, "track")} to ${name} (${playlist.tracks.length} now)`;
-  const notes = [
-    duplicates > 0 ? `${duplicates} already in it` : undefined,
-    overflow > 0 ? `${overflow} didn't fit (limit ${MAX_TRACKS})` : undefined,
-    dropped,
-  ].filter(Boolean);
-  return notes.length > 0 ? `${head} · ${notes.join(" · ")}` : head;
-}
-
-/** What's playing and/or queued, as plain tracks to keep. */
-export function roomTracks(session: Session, what: string): Track[] {
-  const tracks: Track[] = [];
-  if (what !== "queue" && session.current) {
-    const { startedAtServerMs: _s, pausedAtPositionSec: _p, ...track } = session.current;
-    tracks.push(track);
-  }
-  if (what !== "current") tracks.push(...session.queue);
-  return tracks;
-}
-
-function notFound(name: string): string {
-  return `No playlist called **${esc(name)}** · \`/playlist list\` shows them.`;
-}
+export { addedMessage, roomTracks } from "./commandSpecs.js";
 
 const nameOption = (description: string) => (o: SlashCommandStringOption) =>
   o.setName("name").setDescription(description).setMaxLength(MAX_NAME_LENGTH).setRequired(true).setAutocomplete(true);
 
+/** The /playlist subcommands the site can run too (commandSpecs.ts). */
+const shared = commandSpecs.filter((s) => s.group === "playlist");
+
+function sharedSubcommands(builder: SlashCommandBuilder): SlashCommandBuilder {
+  for (const spec of shared) builder.addSubcommand((s) => addOptions(s.setName(spec.name).setDescription(spec.description), spec));
+  return builder;
+}
+
 export const playlistCommand: Command = {
-  data: new SlashCommandBuilder()
-    .setName("playlist")
-    .setDescription("This server's playlists")
-    .addSubcommand((s) =>
-      s
-        .setName("play")
-        .setDescription("Queue a playlist")
-        .addStringOption(nameOption("Playlist"))
-        .addBooleanOption((o) => o.setName("next").setDescription("Put it at the front of the queue"))
-        .addBooleanOption((o) => o.setName("shuffle").setDescription("Queue it in random order")),
-    )
-    .addSubcommand((s) =>
-      s
-        .setName("add")
-        .setDescription("Add a link or a search to a playlist (made if new)")
-        .addStringOption(nameOption("Playlist"))
-        .addStringOption((o) => o.setName("query").setDescription("Link or search text").setRequired(true)),
-    )
-    .addSubcommand((s) =>
-      s
-        .setName("save")
-        .setDescription("Add what's playing and queued to a playlist (made if new)")
-        .addStringOption(nameOption("Playlist"))
-        .addStringOption((o) =>
-          o
-            .setName("what")
-            .setDescription("What to save (default: both)")
-            .addChoices(
-              { name: "What's playing and the queue", value: "both" },
-              { name: "What's playing", value: "current" },
-              { name: "The queue", value: "queue" },
-            ),
-        ),
-    )
+  data: sharedSubcommands(new SlashCommandBuilder().setName("playlist").setDescription("This server's playlists"))
     .addSubcommand((s) =>
       s.setName("show").setDescription("Show and edit a playlist (only you see it)").addStringOption(nameOption("Playlist")),
     )
@@ -137,36 +78,14 @@ export const playlistCommand: Command = {
   async execute(interaction: Interaction, session: Session) {
     const sub = interaction.options.getSubcommand();
     const { guildId } = interaction;
+    const spec = shared.find((s) => s.name === sub);
+    if (spec) return runSpec(interaction, session, spec);
     if (sub === "list") return interaction.reply({ ...playlistsView(listPlaylists(guildId), 0), flags: v2Ephemeral });
 
     const name = interaction.options.getString("name", true);
-    if (sub === "add") {
-      await interaction.deferReply({ flags: MessageFlags.Ephemeral }); // lookups can be slow
-      const result = await resolveInput(interaction.options.getString("query", true));
-      if (!result.ok) return interaction.editReply(result.message);
-      const added = addTracks(guildId, name, result.tracks, interaction.user.id);
-      return interaction.editReply(typeof added === "string" ? added : addedMessage(added, result.dropped));
-    }
-    if (sub === "save") {
-      const tracks = roomTracks(session, interaction.options.getString("what") ?? "both");
-      if (tracks.length === 0) return interaction.reply(ephemeral("Nothing to save."));
-      const added = addTracks(guildId, name, tracks, interaction.user.id);
-      return interaction.reply(ephemeral(typeof added === "string" ? added : addedMessage(added)));
-    }
-
     const playlist = findPlaylist(guildId, name);
-    if (!playlist) return interaction.reply(ephemeral(notFound(name)));
+    if (!playlist) return interaction.reply(ephemeral(playlistNotFound(name)));
     switch (sub) {
-      case "play": {
-        const outcome = queuePlaylist(session, playlist, {
-          ...who(interaction),
-          silent: true,
-          next: interaction.options.getBoolean("next") ?? false,
-          shuffle: interaction.options.getBoolean("shuffle") ?? false,
-        });
-        if (typeof outcome === "string") return interaction.reply(ephemeral(outcome));
-        return playerBelow(interaction, session, interaction.reply(lineReply(outcome)));
-      }
       case "show":
         return interaction.reply({ ...playlistView(playlist, 0), flags: v2Ephemeral });
       case "rename": {

@@ -1,5 +1,8 @@
 import { useSignalEffect } from "@preact/signals";
 import { useEffect } from "preact/hooks";
+import { Search } from "lucide-preact";
+import { openBox } from "./commandBox";
+import { CommandBox } from "./components/CommandBox";
 import { ConnectionBanner } from "./components/ConnectionBanner";
 import { Logo } from "./components/Logo";
 import { Members } from "./components/Members";
@@ -51,11 +54,23 @@ export function SessionView() {
   return (
     <>
       <ConnectionBanner />
+      <CommandBox />
       <header class="flex h-(--header-h) items-center px-4 lg:px-6">
         <Logo />
         <ChannelName />
+        <button
+          type="button"
+          class="ml-auto flex h-8 shrink-0 cursor-pointer items-center gap-2 rounded-lg border border-line bg-surface px-2.5 text-sm text-muted transition-colors hover:border-muted/60 hover:text-ink sm:w-64"
+          aria-label="Search or run a command"
+          title="Search or run a command (/ or Ctrl+K)"
+          onClick={() => openBox()}
+        >
+          <Search class="size-4 shrink-0" />
+          <span class="hidden sm:inline">Search or /command</span>
+          <kbd class="ml-auto hidden rounded border border-line px-1.5 text-[11px] leading-4 pointer-fine:sm:inline">/</kbd>
+        </button>
         {/* Shortcuts only matter with a keyboard; hide the button on touch screens. */}
-        <div class="ml-auto hidden pointer-fine:block">
+        <div class="ml-1 hidden pointer-fine:block">
           <ShortcutsHelp dialogRef={shortcutsRef} />
         </div>
       </header>

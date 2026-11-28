@@ -1,6 +1,7 @@
 import { Keyboard, X } from "lucide-preact";
 import type { RefObject } from "preact";
 import { useCallback, useEffect, useRef } from "preact/hooks";
+import { openBox } from "../commandBox";
 import { chapterJump } from "../lib/chapters";
 import { formatSec } from "../lib/format";
 import { trackPosition } from "../net";
@@ -27,6 +28,8 @@ const SHORTCUTS: [keys: string[], label: string][] = [
   [["M"], "Mute / unmute (just you)"],
   [["F"], "Full screen (just you)"],
   [["T"], "Theater mode (wide screens)"],
+  [["/"], "Run a command"],
+  [["Ctrl+K"], "Search or paste a link"],
   [["?"], "Show these shortcuts"],
 ];
 
@@ -58,11 +61,21 @@ export function useKeyboardShortcuts(onHelp: () => void): void {
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent): void => {
       if (e.defaultPrevented || targetHandlesKey(e)) return;
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        openBox();
+        return;
+      }
       if (e.ctrlKey && !e.metaKey && !e.altKey) {
         chapterKey(e);
         return;
       }
       if (e.ctrlKey || e.metaKey || e.altKey) return;
+      if (e.key === "/") {
+        e.preventDefault();
+        openBox("/");
+        return;
+      }
       if (e.key === "?") {
         e.preventDefault();
         onHelp();

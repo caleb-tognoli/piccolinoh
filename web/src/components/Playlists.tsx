@@ -1,15 +1,17 @@
-import { ArrowLeft, GripVertical, ListMusic, Plus, Trash, X } from "lucide-preact";
+import { ArrowLeft, GripVertical, ListMusic, Plus, Search, Trash, X } from "lucide-preact";
 import type { ComponentChildren, RefObject } from "preact";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
+import { trackFilter } from "../lib/filter";
 import { formatLength, formatTotal } from "../lib/format";
 import { landingIndex, shiftFor, useListDrag } from "../lib/listDrag";
+import { openBox } from "../commandBox";
 import { act, canEdit, open, openId, openPlaylist, playlists } from "../playlists";
 import type { PlaylistDetail, PlaylistSummary } from "../protocol";
 import { connected, hideToast, showToast } from "../store";
 import { Button } from "../ui/Button";
 import { cn } from "../ui/cn";
+import { FilterField } from "../ui/FilterField";
 import { ROW_ACTIONS } from "../ui/rowActions";
-import { AddBox } from "./AddBox";
 import { createPlaylist, noteRecentPlaylist } from "./AddToPlaylist";
 import { QueueButton } from "./QueueButton";
 import { TrackMenu } from "./TrackMenu";
@@ -221,6 +223,19 @@ function Detail() {
                 onAdd={(how) => void queueAll(playlist.id, name, how.next, how.shuffle)}
               />
             )}
+            <Button
+              variant="secondary"
+              size="sm"
+              class="ml-1.5 shrink-0 max-sm:w-8 max-sm:px-0"
+              aria-label={`Add songs to ${name}`}
+              title="Add songs"
+              disabled={!connected.value}
+              onClick={() => openBox("", { kind: "playlist", playlistId: playlist.id, name: playlist.name })}
+            >
+              <Search class="size-4" />
+              {/* Just the icon on phones, so the playlist's name keeps its room. */}
+              <span class="max-sm:hidden">Add songs</span>
+            </Button>
             <button
               type="button"
               aria-label={`Delete ${name}`}
@@ -235,12 +250,7 @@ function Detail() {
         )}
       </div>
 
-      {editable && playlist && (
-        <div class="mt-3">
-          <AddBox key={playlist.id} target={{ kind: "playlist", playlistId: playlist.id }} />
-        </div>
-      )}
-      {playlist ? <Tracks playlist={playlist} editable={editable} /> : <p class="mt-3 text-sm text-muted">Loading…</p>}
+      {playlist ? <Tracks key={playlist.id} playlist={playlist} editable={editable} /> : <p class="mt-3 text-sm text-muted">Loading…</p>}
       {tracks.length > 0 && (
         <p class="mt-2 text-xs text-muted tabular-nums">
           {tracksLabel(tracks.length)} · {formatTotal(tracks)}
@@ -381,23 +391,38 @@ function Tracks({ playlist, editable }: { playlist: PlaylistDetail; editable: bo
     void act({ kind: "movePlaylistTrack", playlistId: playlist.id, from, to, videoId: tracks[from]!.videoId });
   });
   const [showAll, setShowAll] = useState(false);
-  const visible = showAll ? shown : shown.slice(0, WINDOW);
-  const hidden = shown.length - visible.length;
-  const canReorder = editable && connected.value && shown.length > 1;
+  const [filter, setFilter] = useState("");
+  const matches = trackFilter(filter);
+  const indexed = shown.map((track, index) => ({ track, index }));
+  // Rows keep their real index: the playlist's requests check it.
+  const visible = matches ? indexed.filter((r) => matches(r.track)) : showAll ? indexed : indexed.slice(0, WINDOW);
+  const hidden = matches ? 0 : shown.length - visible.length;
+  const canReorder = editable && connected.value && shown.length > 1 && !matches;
 
   if (tracks.length === 0) {
-    return <p class="mt-1 text-sm text-muted">Empty for now.{editable ? " Search above, or save tracks from the queue." : ""}</p>;
+    return <p class="mt-1 text-sm text-muted">Empty for now.{editable ? " Add songs from the button above, or save tracks from the queue." : ""}</p>;
   }
   return (
     <>
+      <FilterField
+        class="mt-3"
+        value={filter}
+        onChange={setFilter}
+        label="Filter this playlist"
+        matches={visible.length}
+        total={tracks.length}
+      />
+      {matches && visible.length === 0 && (
+        <p class="mt-2 text-sm text-muted">Nothing in this playlist matches “{filter.trim()}”.</p>
+      )}
       <ol
         ref={listRef}
         class={cn(
-          "scroll-thin relative -mx-2 mt-3 flex max-h-[min(28rem,60dvh)] flex-col gap-0.5 overflow-y-auto overscroll-contain",
+          "scroll-thin relative -mx-2 mt-2 flex max-h-[min(28rem,60dvh)] flex-col gap-0.5 overflow-y-auto overscroll-contain",
           drag && "select-none",
         )}
       >
-        {visible.map((track, index) => {
+        {visible.map(({ track, index }) => {
           const dragging = drag?.from === index;
           const offset = drag ? (dragging ? drag.offsetY : shiftFor(drag, index)) : 0;
           // While dragging, the other rows show the number they'll have after the drop.

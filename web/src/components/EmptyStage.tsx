@@ -2,7 +2,7 @@ import { Play, Search } from "lucide-preact";
 import { canEdit } from "../playlists";
 import { connected, fullscreen, sendControl, session } from "../store";
 import { Button } from "../ui/Button";
-import { focusQueueAddBox } from "./AddBox";
+import { openBox } from "../commandBox";
 
 /** Covers the player when nothing is playing: how to start, or how to resume a stopped queue. */
 export function EmptyStage() {
@@ -39,7 +39,7 @@ const CODE = "rounded bg-raised px-1.5 py-0.5 text-ink";
 const HINT = "mx-auto mt-1 max-w-md text-balance text-xs text-muted sm:text-sm";
 const SOURCES = "YouTube, SoundCloud and Vimeo play in sync for everyone here.";
 
-/** An empty room: named browsers are sent to the Add box; guests to Discord or their /join link. */
+/** An empty room: named browsers are sent to the search box; guests to Discord or their /join link. */
 function NothingYet() {
   if (canEdit.value) {
     return (
@@ -47,13 +47,12 @@ function NothingYet() {
         <div>
           <h1 class="font-semibold sm:text-lg">Nothing playing yet</h1>
           <p class={HINT}>
-            Search or paste a link in the Add box, or type <code class={CODE}>/play</code> in Discord.
+            Search or paste a link from the box at the top, or type <code class={CODE}>/play</code> in Discord.
           </p>
           <p class={HINT}>{SOURCES}</p>
         </div>
-        {/* Fullscreen shows only the stage, so there's no Add box to go to. */}
         {!fullscreen.value && (
-          <Button variant="primary" disabled={!connected.value} onClick={focusQueueAddBox}>
+          <Button variant="primary" disabled={!connected.value} onClick={() => openBox()}>
             <Search class="size-4" /> Find something to play
           </Button>
         )}

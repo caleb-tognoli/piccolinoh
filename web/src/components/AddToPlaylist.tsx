@@ -135,6 +135,8 @@ export function PlaylistPicker({ anchor, videoIds, onClose }: { anchor: HTMLElem
     };
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;
+      // preventDefault: a modal dialog around the picker stays open.
+      e.preventDefault();
       e.stopPropagation();
       onClose();
       anchor.focus();
@@ -253,6 +255,7 @@ export function PlaylistPicker({ anchor, videoIds, onClose }: { anchor: HTMLElem
         )}
       </div>
     </div>,
-    document.body,
+    // Inside a modal dialog, so it shows above it (the dialog sits in the top layer).
+    anchor.closest("dialog") ?? document.body,
   );
 }

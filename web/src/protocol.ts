@@ -111,11 +111,32 @@ export type PlaylistRequest =
   | { kind: "lookup"; query: string }
   | { kind: "enqueueVideo"; videoId: string; next: boolean; now?: boolean }
   | { kind: "addCollection"; query: string; next: boolean; shuffle?: boolean; playlistId: number | null }
+  | { kind: "shuffleQueue" }
+  | { kind: "clearQueue" }
+  | { kind: "undoQueue"; undoId: number }
+  | { kind: "commands" }
+  | { kind: "command"; name: string; args: Record<string, string | number | boolean> }
   | { kind: "stats"; scope: "server" | "me"; period: StatsPeriod }
   | { kind: "pastSessions"; beforeMs?: number; afterMs?: number }
   | { kind: "pastSession"; id: number }
   | { kind: "relive"; id: number }
   | { kind: "undoRelive" };
+
+/** One option of a command (src/watchtogether/commandService.ts). */
+export type CommandOption = { name: string; description: string; required?: boolean } & (
+  | { type: "string"; maxLength?: number; choices?: { name: string; value: string }[]; autocomplete?: "playlist" }
+  | { type: "integer"; min?: number; max?: number }
+  | { type: "boolean" }
+);
+
+/** A command the site's command box offers: "seek", or "playlist play". */
+export interface SiteCommand {
+  name: string;
+  description: string;
+  options: CommandOption[];
+  /** Only named browsers may run it. */
+  named: boolean;
+}
 
 export type StatsPeriod = "week" | "month" | "year" | "all";
 

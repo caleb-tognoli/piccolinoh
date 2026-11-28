@@ -3,9 +3,10 @@ import { z } from "zod";
 // Browsers get transport controls, queue reordering and queue removal (with
 // undo, which only restores a recently removed track), and can turn autoplay
 // back on; turning autoplay off goes through the Discord bot. Named browsers
-// (a /join link carrying a Discord id) can also add tracks (searches and links)
-// and use the guild's playlists through requests, which get a reply; guests
-// can only look at playlists and the server's stats.
+// (a /join link carrying a Discord id) can also add tracks (searches and links),
+// use the guild's playlists, and shuffle or clear the queue (with undo) through
+// requests, which get a reply; guests can only look at playlists and the
+// server's stats.
 const browserControlSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("play") }),
   z.object({ kind: z.literal("pause") }),
@@ -50,6 +51,19 @@ export const requestSchema = z.discriminatedUnion("kind", [
     shuffle: z.boolean().optional(),
     playlistId: id.nullable(),
   }),
+  /** Shuffle or clear the whole queue; the reply carries `undoId` for undoQueue. */
+  z.object({ kind: z.literal("shuffleQueue") }),
+  z.object({ kind: z.literal("clearQueue") }),
+  /** The commands the site's command box offers (the Discord bot's, minus Discord-only ones). */
+  z.object({ kind: z.literal("commands") }),
+  /** Runs one of them; `args` are checked against its options on the server. */
+  z.object({
+    kind: z.literal("command"),
+    name: z.string().min(1).max(64),
+    args: z.record(z.union([z.string().max(300), z.number(), z.boolean()])),
+  }),
+  /** Takes back the latest shuffle or clear, within 30 s. */
+  z.object({ kind: z.literal("undoQueue"), undoId: id }),
   /** The guild's stats, or this browser's own (named browsers only), over a period. */
   z.object({
     kind: z.literal("stats"),
