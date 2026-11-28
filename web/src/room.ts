@@ -2,6 +2,7 @@
 // (see /join in the bot); once joined, the token moves to localStorage and the
 // address bar keeps only `#<sessionId>`.
 import { signal } from "@preact/signals";
+import { accountToken } from "./account";
 import { pickToken } from "./lib/rooms";
 import { wrappedToken } from "./lib/wrapped";
 import { connect, startClockSync, type WSClient } from "./net";
@@ -67,7 +68,11 @@ export function joinRoom(sessionId: string, linkToken?: string): void {
   let token = tokenFor(sessionId, linkToken);
   const client = connect(
     `${location.protocol.replace("http", "ws")}//${location.host}/ws`,
-    () => client.send({ type: "hello", sessionId, ...(token ? { joinToken: token } : {}) }),
+    () => {
+      // A sign-in names this browser where no join token does (the server checks it can see the room).
+      const account = accountToken.value;
+      client.send({ type: "hello", sessionId, ...(token ? { joinToken: token } : {}), ...(account ? { accountToken: account } : {}) });
+    },
     () => {
       forgetRoom(sessionId);
       leave(GONE_MESSAGE, false);

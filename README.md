@@ -284,6 +284,20 @@ is sent playlist changes as they happen, wherever they were made.
   `/pause`, `/resume`, `/skip`, `/seek`, `/remove` and `/move`.
 - An empty room's stage opens the search box for named people.
 
+**Signing in with Discord** (optional, see Setup) names you on the site
+without a `/join` link. The start page's "Sign in" goes through
+Discord's sign-in (only the `identify` scope) and comes back signed in for 30
+days. A signed account token (`src/accountToken.ts`) is kept in the browser
+and sent in the WebSocket hello and in POST bodies, never in a URL; the server
+keeps nothing. The start page then lists every room in the servers you share
+with the bot whose channel you can see, grouped by server, with what's
+playing and how many are watching, playing rooms first, refreshed every 15 s
+(`POST /api/rooms`, `src/watchtogether/roomsApi.ts`). Any room link joins you
+by your nickname in that server, once the bot has checked you're in it and can
+see the channel (`src/bot/members.ts`, a minute's cache); otherwise you're a
+guest there. A `/join` link still wins when it works. Sign out forgets the
+sign-in and the names this browser kept for each room.
+
 ## Setup
 
 Requires Node.js 22.13+ (for `node:sqlite`) and a Discord application with a bot user (Docker optional).
@@ -297,6 +311,13 @@ Slash commands are registered globally, so the bot works in every server it's
 invited to, with a room per text channel. Set `DISCORD_GUILD_ID` to register them in
 one server only, where changes show up instantly instead of after up to an
 hour. Switching back to global removes those server-only commands.
+
+To let people sign in on the site with Discord, set `DISCORD_CLIENT_SECRET`
+(the application's OAuth2 client secret) and add
+`<PUBLIC_BASE_URL>/auth/discord/callback` as a redirect in the application's
+OAuth2 settings. The client id is the bot's application id
+(`DISCORD_CLIENT_ID` overrides it). Without the secret the sign-in button
+doesn't show.
 
 ### Run with Docker
 

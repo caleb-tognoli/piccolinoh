@@ -1,11 +1,14 @@
 import { Client, Events, GatewayIntentBits, MessageFlags } from "discord.js";
 import { config } from "../config.js";
 import { logger } from "../logger.js";
+import { setOAuthClientId } from "../watchtogether/auth.js";
+import { setMemberService } from "../watchtogether/members.js";
 import { setNameSource } from "../watchtogether/stats.js";
 import { closeRoom, forgetGuild, getOrCreateRoom, renameRoom, sessionsForGuild } from "../watchtogether/store.js";
 import { handleButton } from "./buttons.js";
 import { commands as basics } from "./commands.js";
 import { forgetLog, startActionLog } from "./log.js";
+import { botMembers } from "./members.js";
 import { forgetPlayer } from "./player.js";
 import { playlistCommand } from "./playlists.js";
 import { statsCommand } from "./stats.js";
@@ -20,6 +23,8 @@ const byName = new Map(commands.map((c) => [c.data.name, c]));
 export async function startBot(): Promise<Client> {
   const client = new Client({ intents: [GatewayIntentBits.Guilds] });
   startActionLog();
+  // Signing in on the site: who someone is in each server, and the OAuth app's id.
+  setMemberService(botMembers(client));
   // The site's stats name people from the guild's members: cached ones, then
   // one batched fetch. People who left the server don't come back.
   setNameSource(async (guildId, userIds) => {
@@ -43,6 +48,7 @@ export async function startBot(): Promise<Client> {
   });
 
   client.once(Events.ClientReady, async (c) => {
+    setOAuthClientId(c.application.id);
     const data = commands.map((cmd) => cmd.data.toJSON());
     try {
       if (config.DISCORD_GUILD_ID) {

@@ -1,4 +1,6 @@
 import { render } from "preact";
+// First: takes a sign-in out of the address bar before anything reads it.
+import "./account";
 import { JoinScreen } from "./JoinScreen";
 import { wrappedToken } from "./lib/wrapped";
 import { linkHash } from "./room";

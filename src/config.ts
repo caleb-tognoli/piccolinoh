@@ -26,6 +26,13 @@ const schema = z
     PUBLIC_BASE_URL: z.string().url().default("http://localhost:3000"),
     JOIN_TOKEN_SECRET: z.string().min(32, "JOIN_TOKEN_SECRET must be at least 32 characters"),
     DATA_DIR: z.string().min(1).default("data"),
+    /** Signing in on the site with Discord: the application's OAuth2 secret turns it on. */
+    DISCORD_CLIENT_SECRET: optional,
+    /** The application's id, when it isn't the bot's own (it almost always is). */
+    DISCORD_CLIENT_ID: z.preprocess(
+      (v) => (typeof v === "string" && v.trim() === "" ? undefined : v),
+      z.string().regex(/^\d{17,20}$/, "DISCORD_CLIENT_ID must be a snowflake").optional(),
+    ),
     SPOTIFY_CLIENT_ID: optional,
     SPOTIFY_CLIENT_SECRET: optional,
     VIMEO_TOKEN: optional,

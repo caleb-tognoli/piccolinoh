@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { WebSocket } from "ws";
+import { type Account, verifyAccountToken } from "../accountToken.js";
 import { BROWSER_TTL_MS, type JoinIdentity, signJoinToken, verifyJoinToken } from "../joinToken.js";
 import { logger } from "../logger.js";
 import { ensureChapters } from "./chapters.js";
@@ -8,6 +9,7 @@ import { browserJoined, watchIdle } from "./idle.js";
 import { handlePlaylistRequest, playlistDetail, playlistSummaries, type Reply } from "./playlistApi.js";
 import { getPlaylist, onPlaylistChange, playlistsOpen } from "./playlists.js";
 import type { LookupEntry } from "./lookups.js";
+import { membership } from "./members.js";
 import { recordListener, setViewerSource } from "./plays.js";
 import { clientMessageSchema } from "./protocol.js";
 import { onSessionChange, serializeForClient, type Session } from "./session.js";
@@ -79,12 +81,53 @@ onPlaylistChange((guildId, playlistId, gone) => {
   }
 });
 
+/** Who a signed-in person is in this room: their nickname there, if they're in its server and can see its channel. */
+async function signedIn(session: Session, account: Account): Promise<JoinIdentity | null> {
+  const member = await membership(session.guildId, account.userId);
+  if (!member) return null;
+  if (session.channelId && !(await member.canView(session.channelId))) return null;
+  return { name: member.name, userId: account.userId, guildName: member.guildName };
+}
+
 export function attachSocket(ws: WebSocket): void {
   let session: Session | undefined;
   let refreshTimer: NodeJS.Timeout | undefined;
+  /** Messages that came in while a sign-in was being checked; handled, in order, once it is. */
+  let held: Buffer[] | undefined;
   const helloTimer = setTimeout(() => ws.close(1008, "no hello"), HELLO_TIMEOUT_MS);
 
+  function welcome(room: Session, who: JoinIdentity | null): void {
+    session = room;
+    const id = randomUUID();
+    clients.set(ws, {
+      id,
+      ...(who ? { displayName: who.name } : {}),
+      ...(who?.userId ? { userId: who.userId } : {}),
+      lookups: new Map(),
+    });
+    room.clients.add(ws);
+    if (who?.userId) recordListener(room, who.userId);
+    // Lets the browser find itself in presence lists. A named browser also
+    // gets a month-long token now and every so often, kept out of the URL,
+    // so it rejoins named long after the link's hour is up.
+    const fresh = who ? freshToken(room, who) : undefined;
+    // canEdit: playlists (and adding tracks) need a Discord id.
+    send(ws, { type: "welcome", clientId: id, canEdit: Boolean(who?.userId), ...(fresh ? { joinToken: fresh() } : {}) });
+    if (fresh) refreshTimer = setInterval(() => send(ws, { type: "joinToken", joinToken: fresh() }), TOKEN_REFRESH_MS);
+    // A room restored after a restart has no chapters yet; known ones go in this state.
+    ensureChapters(room);
+    send(ws, stateMessage(room));
+    send(ws, playlistsMessage(room));
+    broadcastPresence(room);
+    browserJoined(room);
+  }
+
   ws.on("message", (raw: Buffer) => {
+    if (held) held.push(raw);
+    else handle(raw);
+  });
+
+  function handle(raw: Buffer): void {
     let json: unknown;
     try {
       json = JSON.parse(raw.toString("utf8"));
@@ -98,34 +141,35 @@ export function attachSocket(ws: WebSocket): void {
     if (msg.type === "hello") {
       if (session) return;
       clearTimeout(helloTimer);
-      session = getSession(msg.sessionId);
-      if (!session) {
+      const room = getSession(msg.sessionId);
+      if (!room) {
         ws.close(1008, "invalid session");
         return;
       }
-      const who = msg.joinToken ? verifyJoinToken(msg.joinToken, { sid: session.id, gid: session.guildId }) : null;
-      const id = randomUUID();
-      clients.set(ws, {
-        id,
-        ...(who ? { displayName: who.name } : {}),
-        ...(who?.userId ? { userId: who.userId } : {}),
-        lookups: new Map(),
-      });
-      session.clients.add(ws);
-      if (who?.userId) recordListener(session, who.userId);
-      // Lets the browser find itself in presence lists. A named browser also
-      // gets a month-long token now and every so often, kept out of the URL,
-      // so it rejoins named long after the link's hour is up.
-      const fresh = who ? freshToken(session, who) : undefined;
-      // canEdit: playlists (and adding tracks) need a Discord id.
-      send(ws, { type: "welcome", clientId: id, canEdit: Boolean(who?.userId), ...(fresh ? { joinToken: fresh() } : {}) });
-      if (fresh) refreshTimer = setInterval(() => send(ws, { type: "joinToken", joinToken: fresh() }), TOKEN_REFRESH_MS);
-      // A room restored after a restart has no chapters yet; known ones go in this state.
-      ensureChapters(session);
-      send(ws, stateMessage(session));
-      send(ws, playlistsMessage(session));
-      broadcastPresence(session);
-      browserJoined(session);
+      const joined = msg.joinToken ? verifyJoinToken(msg.joinToken, { sid: room.id, gid: room.guildId }) : null;
+      const account = !joined && msg.accountToken ? verifyAccountToken(msg.accountToken) : null;
+      if (!account) {
+        welcome(room, joined);
+        return;
+      }
+      // Signed in with Discord: ask the bot who they are in this server.
+      held = [];
+      void signedIn(room, account)
+        .catch((err: unknown) => {
+          logger.warn({ err, roomId: room.id }, "sign-in: couldn't check a member");
+          return null;
+        })
+        .then((who) => {
+          const queued = held ?? [];
+          held = undefined;
+          if (ws.readyState !== WebSocket.OPEN) return;
+          if (getSession(room.id) !== room) {
+            ws.close(1008, "invalid session");
+            return;
+          }
+          welcome(room, who);
+          for (const m of queued) handle(m);
+        });
       return;
     }
 
@@ -168,7 +212,7 @@ export function attachSocket(ws: WebSocket): void {
         learnLength(session, msg.videoId, msg.durationSec);
         return;
     }
-  });
+  }
 
   ws.on("close", () => {
     clearTimeout(helloTimer);

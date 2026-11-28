@@ -86,6 +86,8 @@ export const clientMessageSchema = z.discriminatedUnion("type", [
     type: z.literal("hello"),
     sessionId: z.string().min(1),
     joinToken: z.string().min(1).optional(),
+    /** A Discord sign-in on the site (accountToken.ts): names the browser when no join token does. */
+    accountToken: z.string().min(1).max(2000).optional(),
   }),
   z.object({ type: z.literal("ping"), t0: z.number() }),
   z.object({ type: z.literal("control"), action: browserControlSchema }),

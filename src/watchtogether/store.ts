@@ -78,6 +78,11 @@ export function getSession(id: string): Session | undefined {
   return sessionsById.get(id);
 }
 
+/** Every open room. */
+export function allSessions(): Session[] {
+  return [...sessionsById.values()];
+}
+
 /** Every open room in a guild (they share its playlists). */
 export function sessionsForGuild(guildId: string): Session[] {
   return [...sessionsById.values()].filter((s) => s.guildId === guildId);

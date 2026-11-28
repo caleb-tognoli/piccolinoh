@@ -5,7 +5,9 @@ import websocket from "@fastify/websocket";
 import Fastify, { type FastifyInstance } from "fastify";
 import { healthStatus } from "../health.js";
 import { logger } from "../logger.js";
+import { registerAuth } from "./auth.js";
 import { sourceOf, pageUrl, thumbUrl } from "./media.js";
+import { roomsReply } from "./roomsApi.js";
 import { wrappedReply } from "./wrappedApi.js";
 import { attachSocket } from "./ws.js";
 
@@ -37,6 +39,13 @@ export async function startServer(port: number): Promise<FastifyInstance> {
   // A Wrapped page's data; POST so the browser's join tokens stay out of URLs and logs.
   app.post("/api/wrapped", async (req, reply) => {
     const { status, body } = await wrappedReply(req.body);
+    return reply.code(status).header("cache-control", "no-store").send(body);
+  });
+
+  // Signing in with Discord, and the signed-in start page's rooms (POST: the token stays out of URLs).
+  registerAuth(app);
+  app.post("/api/rooms", async (req, reply) => {
+    const { status, body } = await roomsReply(req.body);
     return reply.code(status).header("cache-control", "no-store").send(body);
   });
 

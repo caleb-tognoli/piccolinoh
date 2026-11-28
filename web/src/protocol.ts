@@ -201,7 +201,7 @@ export interface PlaylistDetail {
 }
 
 export type ClientMessage =
-  | { type: "hello"; sessionId: string; joinToken?: string }
+  | { type: "hello"; sessionId: string; joinToken?: string; accountToken?: string }
   | { type: "ping"; t0: number }
   | { type: "control"; action: ControlAction }
   | { type: "request"; id: number; request: PlaylistRequest }

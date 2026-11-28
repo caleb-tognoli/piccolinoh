@@ -1,5 +1,7 @@
-import { ArrowRight, CircleAlert, Hash, LoaderCircle, X } from "lucide-preact";
+import { ArrowRight, CircleAlert, Hash, LoaderCircle, LogIn, X } from "lucide-preact";
+import { accountName, accountToken, signIn, signInEnabled, signInProblem, signOut } from "./account";
 import { Logo } from "./components/Logo";
+import { ServerRooms } from "./components/ServerRooms";
 import { isLive, lastVisited, type SavedRoom, tokenInfo } from "./lib/rooms";
 import { joinRoom, joining, linkHash, openSavedRoom, parseHash, tokenFor } from "./room";
 import { forgetRoom, savedRooms } from "./savedRooms";
@@ -9,12 +11,15 @@ import { ROW_ACTIONS } from "./ui/rowActions";
 
 export function JoinScreen() {
   const { sessionId, linkToken } = parseHash(linkHash.value);
-  const { name } = tokenInfo(tokenFor(sessionId, linkToken));
+  const account = accountToken.value;
+  // A sign-in names you where no token does (the room shows your server nickname).
+  const name = tokenInfo(tokenFor(sessionId, linkToken)).name ?? accountName(account);
   const error = joinError.value;
   const busy = joining.value;
   // The link's own room is on this screen already; the list offers the others.
   const others = savedRooms.value.filter((r) => r.sessionId !== sessionId);
   const showRooms = !sessionId || Boolean(error && !error.canRetry);
+  const offerSignIn = !account && signInEnabled.value;
 
   return (
     <main class="grid min-h-dvh place-items-center bg-[radial-gradient(ellipse_at_top,--theme(--color-accent/12%),transparent_60%)] p-6">
@@ -23,8 +28,11 @@ export function JoinScreen() {
           <Logo large />
           <p class="text-muted">Watch and listen together, in sync. Discord is the remote.</p>
         </div>
+        {signInProblem.value && (
+          <Alert>{signInProblem.value === "off" ? "Signing in isn't set up on this server." : "Couldn't sign in with Discord. Try again."}</Alert>
+        )}
         {!sessionId ? (
-          others.length === 0 && <Alert>No room in this link. Use /join in Discord to get one.</Alert>
+          !account && others.length === 0 && <Alert>No room in this link. Use /join in Discord to get one.</Alert>
         ) : error && !error.canRetry ? (
           <Alert>{error.message}</Alert>
         ) : (
@@ -55,23 +63,80 @@ export function JoinScreen() {
             )}
           </>
         )}
-        {showRooms && others.length > 0 && <YourRooms rooms={others} disabled={busy} />}
+        {showRooms && account ? (
+          <SignedInRooms account={account} exclude={sessionId || undefined} disabled={busy} />
+        ) : (
+          showRooms && (others.length > 0 || offerSignIn) && <YourRooms rooms={others} offerSignIn={offerSignIn} disabled={busy} />
+        )}
+        {!showRooms && offerSignIn && !name && <SignInHint room={sessionId} />}
       </div>
     </main>
   );
 }
 
-function YourRooms({ rooms, disabled }: { rooms: SavedRoom[]; disabled: boolean }) {
+/** Every room in the signed-in person's servers. */
+function SignedInRooms({ account, exclude, disabled }: { account: string; exclude: string | undefined; disabled: boolean }) {
   return (
     <section class="w-full rounded-xl border border-line bg-surface p-4 text-left">
-      <h2 class="text-xs font-semibold tracking-wider text-muted uppercase">Your rooms</h2>
-      <ul class="-mx-2 mt-2 flex flex-col gap-0.5">
-        {rooms.map((room) => (
-          <RoomRow key={room.sessionId} room={room} disabled={disabled} />
-        ))}
-      </ul>
+      <div class="flex items-center gap-2">
+        <h2 class="text-xs font-semibold tracking-wider text-muted uppercase">Your rooms</h2>
+        <span class="ml-auto truncate text-xs text-muted">{accountName(account)}</span>
+        <Button variant="ghost" size="xs" class="-my-1 -mr-1.5" onClick={signOut}>
+          Sign out
+        </Button>
+      </div>
+      <div class="-mx-2 mt-2">
+        <ServerRooms account={account} exclude={exclude} disabled={disabled} />
+      </div>
+    </section>
+  );
+}
+
+function SignInButton({ room }: { room?: string }) {
+  return (
+    <Button variant="secondary" size="xs" class="-my-1" onClick={() => signIn(room)}>
+      <LogIn class="size-3.5" /> Sign in
+    </Button>
+  );
+}
+
+/** Under a room's Join button: being named there without a /join link. */
+function SignInHint({ room }: { room: string }) {
+  return (
+    <p class="-mt-2 flex items-center justify-center gap-2 text-xs text-muted">
+      Joining as a guest. <SignInButton room={room} />
+    </p>
+  );
+}
+
+function YourRooms({ rooms, offerSignIn, disabled }: { rooms: SavedRoom[]; offerSignIn: boolean; disabled: boolean }) {
+  return (
+    <section class="w-full rounded-xl border border-line bg-surface p-4 text-left">
+      <div class="flex items-center gap-2">
+        <h2 class="text-xs font-semibold tracking-wider text-muted uppercase">Your rooms</h2>
+        {offerSignIn && (
+          <span class="ml-auto">
+            <SignInButton />
+          </span>
+        )}
+      </div>
+      {rooms.length > 0 && (
+        <ul class="-mx-2 mt-2 flex flex-col gap-0.5">
+          {rooms.map((room) => (
+            <RoomRow key={room.sessionId} room={room} disabled={disabled} />
+          ))}
+        </ul>
+      )}
       <p class="mt-3 text-xs text-muted">
-        For another room, use <code class="rounded bg-raised px-1 text-ink">/join</code> in its Discord channel.
+        {offerSignIn ? (
+          <>
+            Sign in to see every room in your servers, or use <code class="rounded bg-raised px-1 text-ink">/join</code> in a Discord channel.
+          </>
+        ) : (
+          <>
+            For another room, use <code class="rounded bg-raised px-1 text-ink">/join</code> in its Discord channel.
+          </>
+        )}
       </p>
     </section>
   );

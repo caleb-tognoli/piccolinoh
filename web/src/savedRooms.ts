@@ -40,3 +40,8 @@ export function forgetRoom(sessionId: string): void {
 export function savedToken(sessionId: string): string | undefined {
   return read().find((r) => r.sessionId === sessionId)?.token;
 }
+
+/** Keeps the rooms but not the names: every room rejoins as a guest (or by a sign-in). */
+export function forgetTokens(): void {
+  write(read().map(({ token: _t, ...room }) => room));
+}
