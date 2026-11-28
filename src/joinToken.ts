@@ -36,8 +36,8 @@ export interface JoinIdentity {
   guildName?: string;
 }
 
-/** Returns who the token names if it is authentic, unexpired and for this session. */
-export function verifyJoinToken(token: string, expected: { sid: string; gid: string }): JoinIdentity | null {
+/** An authentic, unexpired token's payload. */
+function readJoinToken(token: string): Payload | null {
   const [payloadB64, sigB64, ...rest] = token.split(".");
   if (!payloadB64 || !sigB64 || rest.length > 0) return null;
 
@@ -54,11 +54,28 @@ export function verifyJoinToken(token: string, expected: { sid: string; gid: str
     return null;
   }
   if (typeof payload.exp !== "number" || payload.exp < Date.now()) return null;
-  if (payload.sid !== expected.sid || payload.gid !== expected.gid) return null;
   if (typeof payload.dn !== "string") return null;
+  return payload;
+}
+
+function identity(payload: Payload): JoinIdentity {
   return {
     name: payload.dn,
     ...(typeof payload.uid === "string" ? { userId: payload.uid } : {}),
     ...(typeof payload.gn === "string" ? { guildName: payload.gn } : {}),
   };
+}
+
+/** Returns who the token names if it is authentic, unexpired and for this session. */
+export function verifyJoinToken(token: string, expected: { sid: string; gid: string }): JoinIdentity | null {
+  const payload = readJoinToken(token);
+  if (!payload || payload.sid !== expected.sid || payload.gid !== expected.gid) return null;
+  return identity(payload);
+}
+
+/** Who a token names, if it is authentic, unexpired, from any room of this server, and carries a user id. */
+export function verifyJoinTokenForGuild(token: string, gid: string): (JoinIdentity & { userId: string }) | null {
+  const payload = readJoinToken(token);
+  if (!payload || payload.gid !== gid || typeof payload.uid !== "string") return null;
+  return { ...identity(payload), userId: payload.uid };
 }

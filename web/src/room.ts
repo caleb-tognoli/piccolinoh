@@ -3,6 +3,7 @@
 // address bar keeps only `#<sessionId>`.
 import { signal } from "@preact/signals";
 import { pickToken } from "./lib/rooms";
+import { wrappedToken } from "./lib/wrapped";
 import { connect, startClockSync, type WSClient } from "./net";
 import { attachPlaylists, resetPlaylists } from "./playlists";
 import { forgetRoom, rememberRoom, savedToken } from "./savedRooms";
@@ -129,6 +130,11 @@ export function openSavedRoom(sessionId: string): void {
 // first joined still counts for autoplay. On the join screen, just show it.
 window.addEventListener("hashchange", () => {
   linkHash.value = location.hash;
+  // A Wrapped link replaces the room on screen.
+  if (wrappedToken(location.hash)) {
+    if (current) disconnect();
+    return;
+  }
   const { sessionId, linkToken } = parseHash(location.hash);
   if (current) {
     if (sessionId === current.sessionId) return; // only the token changed

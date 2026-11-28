@@ -6,6 +6,15 @@ const optional = z.preprocess(
   z.string().min(1).optional(),
 );
 
+function isTimeZone(zone: string): boolean {
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone: zone });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 const schema = z
   .object({
     DISCORD_TOKEN: z.string().min(1, "DISCORD_TOKEN is required"),
@@ -20,6 +29,11 @@ const schema = z
     SPOTIFY_CLIENT_ID: optional,
     SPOTIFY_CLIENT_SECRET: optional,
     VIMEO_TOKEN: optional,
+    /** Where Wrapped's months, days and hours start (an IANA zone); the host's zone when empty. */
+    STATS_TIMEZONE: z.preprocess(
+      (v) => (typeof v === "string" && v.trim() !== "" ? v.trim() : Intl.DateTimeFormat().resolvedOptions().timeZone),
+      z.string().refine(isTimeZone, "STATS_TIMEZONE must be an IANA time zone like Europe/Paris"),
+    ),
     NODE_ENV: z.enum(["development", "production", "test"]).default("development"),
     LOG_LEVEL: z.enum(["trace", "debug", "info", "warn", "error", "fatal"]).default("info"),
   })

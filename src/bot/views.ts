@@ -25,12 +25,14 @@ import {
   type TopTrack,
 } from "../watchtogether/stats.js";
 import { derivePosition } from "../watchtogether/timeline.js";
+import { type Wrapped, wrappedIsEmpty } from "../watchtogether/wrapped.js";
 
 const COLORS = {
   playing: 0x53c47a,
   paused: 0xe5a50a,
   idle: 0x80848e,
   list: 0x8a7ee6,
+  wrapped: 0xe86aa6,
 } as const;
 
 export const PAGE_SIZE = 5;
@@ -593,4 +595,53 @@ export function joinView(url: string, name: string) {
       ),
     ],
   };
+}
+
+/** "Nov 27", a day in the stats time zone. */
+function shortDate(ms: number, zone: string): string {
+  return new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", timeZone: zone }).format(ms);
+}
+
+/**
+ * /wrapped's card, posted for everyone: a period's highlights and a link to the
+ * whole story on the site. People are mentions, which don't ping in replies.
+ * `where` names the scope: "#music" or the server's name.
+ */
+export function wrappedView(w: Wrapped, where: string, url: string | undefined, zone: string): V2Message {
+  const container = new ContainerBuilder().setAccentColor(COLORS.wrapped);
+  const title = `**🎁 Wrapped · ${esc(w.period.label)}** · ${esc(where)}`;
+  if (wrappedIsEmpty(w)) {
+    const when = w.running ? `yet this ${w.period.kind}` : `in ${w.period.label}`;
+    const lines = [title, `Nothing played ${w.scope === "room" ? "in this channel" : "here"} ${when}.`];
+    if (w.scope === "room") lines.push("-# Add `server: True` for the whole server's.");
+    container.addTextDisplayComponents(text(lines.join("\n")));
+    return v2(container);
+  }
+
+  const coverage = [w.running ? "so far" : "", w.since ? `since ${shortDate(w.since, zone)}` : ""].filter(Boolean).join(", ");
+  const totals = [
+    `${formatListened(w.playedSec)} of music`,
+    plural(w.plays, "play"),
+    plural(w.tracks, "track"),
+    plural(w.people, "listener"),
+  ];
+  const lines = [title, `-# ${coverage ? `${capitalize(coverage)} · ` : ""}${totals.join(" · ")}`];
+  const [track] = w.topTracks;
+  const [artist] = w.topArtists;
+  const [dj] = w.topDjs;
+  const [listener] = w.topListeners;
+  if (track) lines.push(`🎵 Top track: **${esc(track.title)}** — ${esc(track.author)} · ${plural(track.plays, "play")}`);
+  if (artist) lines.push(`🎤 Top artist: **${esc(artist.name)}** · ${plural(artist.plays, "play")}`);
+  if (dj) lines.push(`🎧 Top DJ: <@${dj.userId}> · ${plural(dj.plays, "play")} queued`);
+  if (listener) lines.push(`👂 Top listener: <@${listener.userId}> · ${formatListened(listener.listenedSec)}`);
+  const s = w.longestSession;
+  if (s) lines.push(`🌙 Longest session: ${formatListened((s.end - s.start) / 1000)} on ${shortDate(s.start, zone)}, ${plural(s.plays, "track")}`);
+  if (w.mostSkipped) lines.push(`⏭️ Most skipped: **${esc(w.mostSkipped.title)}** · ${plural(w.mostSkipped.skips, "skip")}`);
+  container.addTextDisplayComponents(text(lines.join("\n")));
+  if (url) {
+    container.addActionRowComponents(
+      row(new ButtonBuilder().setStyle(ButtonStyle.Link).setURL(url).setLabel("🎁 Open Wrapped")),
+    );
+  }
+  return v2(container);
 }

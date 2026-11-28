@@ -6,6 +6,7 @@ import Fastify, { type FastifyInstance } from "fastify";
 import { healthStatus } from "../health.js";
 import { logger } from "../logger.js";
 import { sourceOf, pageUrl, thumbUrl } from "./media.js";
+import { wrappedReply } from "./wrappedApi.js";
 import { attachSocket } from "./ws.js";
 
 const WEB_DIST = path.resolve(process.cwd(), "web/dist");
@@ -31,6 +32,12 @@ export async function startServer(port: number): Promise<FastifyInstance> {
   app.get<{ Params: { id: string } }>("/media/:id/open", async (req, reply) => {
     if (sourceOf(req.params.id) === "youtube") return reply.code(404).send({ error: "not found" });
     return reply.redirect(pageUrl(req.params.id));
+  });
+
+  // A Wrapped page's data; POST so the browser's join tokens stay out of URLs and logs.
+  app.post("/api/wrapped", async (req, reply) => {
+    const { status, body } = await wrappedReply(req.body);
+    return reply.code(status).header("cache-control", "no-store").send(body);
   });
 
   if (existsSync(path.join(WEB_DIST, "index.html"))) {

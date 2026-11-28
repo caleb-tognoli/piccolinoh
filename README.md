@@ -67,6 +67,17 @@ play counts once it played 30 seconds or finished; the track playing now
 counts once it ends. The site gets names, never Discord ids: the bot looks
 them up in the server's members.
 
+`/wrapped` reads it by calendar month, quarter or year instead
+(`src/watchtogether/wrapped.ts`), for one channel's room or the whole server,
+in the `STATS_TIMEZONE` zone: the same counts and top lists, plus the longest
+listening session (no break over 15 minutes), the busiest day, the peak hour,
+the first song, the most skipped and most replayed tracks, and the DJ whose
+picks finish most (10 or more ended). It says when a period is still running,
+or when the log started partway through it. Its link (`#wrapped/<signed
+token>`, good for 90 days, `src/wrappedLink.ts`) opens a story on the site,
+fed by `POST /api/wrapped`; a browser that joined a room in that server also
+sends its saved join token there and gets its own cards.
+
 ## Finding videos
 
 Lookups use [youtubei.js](https://github.com/LuanRT/YouTube.js), a client for
@@ -149,6 +160,7 @@ once most of the room has.
 | `/playlist …` | The server's playlists (see below) |
 | `/privacy <count_me>` | Whether your listening and picks count in this server's stats (ephemeral) |
 | `/stats [member] [period]` | The server's top tracks, artists, DJs and listeners (public), or one person's (ephemeral), with period buttons |
+| `/wrapped [period] [server]` | This channel's month, quarter or year in music (the whole server's with `server:True`), posted with a link to the story on the site; `period` autocompletes, default this month so far |
 
 Queued tracks show who added them, in Discord and on the site.
 
